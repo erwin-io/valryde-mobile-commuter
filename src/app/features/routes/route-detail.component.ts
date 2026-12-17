@@ -100,8 +100,10 @@ export type RouteDetailState =
           @if (route(); as r) {
             @if (savedAt(); as at) {
               <ion-note class="note offline" role="status">
-                You’re offline. Showing a copy saved {{ savedLabel(at) }}; it may be out of date.
+                Showing a copy saved {{ savedLabel(at) }} because VALRYDE cannot be reached; it may
+                be out of date.
               </ion-note>
+              <ion-button fill="clear" (click)="retry.emit()">Try live route details</ion-button>
             }
             @if (favoriteNotice(); as notice) {
               <ion-note class="note" role="status">{{ notice }}</ion-note>
