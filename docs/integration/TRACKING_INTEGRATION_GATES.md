@@ -7,7 +7,7 @@
 - Public REST snapshot endpoint scoped to selected route direction.
 - Public-safe vehicle DTO allowlist and exact enum/nullability rules.
 - Server-authoritative availability filtering and count semantics.
-- Pusher authentication endpoint, private channel scope, event names, payload schemas, and authorization failure behavior.
+- Native WebSocket upgrade/authentication, subscription scope, versioned messages, and authorization/expiry failure behavior.
 - Revision/ordering/deduplication semantics and delete/unavailable behavior.
 - REST reconciliation rules for cold start, reconnect, app resume, focus, and event gaps.
 - Error/rate-limit behavior and contract fixtures.
@@ -26,7 +26,20 @@ DTO/event fixtures must prove that driver identity, phone, operator-private data
 - Contract parsing tests for every event/snapshot variant.
 - Out-of-order, duplicate, missed-event, reconnect, and resume tests.
 - Fresh/moving, fresh/stopped, stale, unavailable, and removal visual tests.
-- REST/Pusher integration test using an authorized test environment.
+- REST/native WebSocket integration test using an authorized test environment.
 - Evidence that no client connects to Traccar and no compliance is computed locally.
 
 Until every gate is met, the app may contain typed interfaces and non-navigable adapters only. It must not display mock vehicles as real or claim live GPS integration.
+
+
+## Client realtime direction (planned, not deployed)
+
+Use the standard browser/WebView WebSocket API over WSS to a VALRYDE endpoint on Vercel Functions with Fluid compute. No Pusher client SDK is needed for this direction. Verify the actual VALRYDE function entry point and upgrade behavior before wiring clients. Endpoint names and authentication/message formats are not frozen by this document.
+
+- Authorized scope: authenticated commuter, limited to eligible vehicles in the selected route direction; no raw tracker IDs or private identities.
+- Each connection stays on one function instance and can close at its duration limit. Do not assume in-memory broadcast reaches other instances. Verify shared server-side fan-out or authorized convergence across instances before acceptance.
+- REST remains authoritative for initial/repair snapshots. After reconnect, resume, scope change or a revision gap, fetch a freshly authorized snapshot, atomically replace scope, then apply only valid newer messages. Back off with jitter while disconnected. Never present stale data as live.
+- Traccar’s provider WebSocket remains private to the standalone Tracking Bridge. Clients do not connect to Traccar, the Bridge, or PostgreSQL. Only committed application state may feed delivery.
+- Acceptance: role/scope denial, expiry/revocation, duplicate and out-of-order messages, lost delivery, reconnect/snapshot convergence and multi-instance behavior in preview. No performance or deployment result is implied.
+
+[Vercel WebSockets documentation](https://vercel.com/docs/functions/websockets)

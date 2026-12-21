@@ -47,7 +47,7 @@ Capacitor 8 requires Node 22+, Android Studio 2025.2.1 or newer, and an Android 
 - Ionic Framework, Angular, Capacitor, and TypeScript
 - MapLibre with configurable map styles; OpenFreeMap is the approved MVP reference
 - Transit-first, native Ionic interaction patterns inspired by Sakay.ph
-- REST reconciliation plus approved Pusher realtime contracts
+- Vercel-hosted native WebSocket delivery plus authorized REST reconciliation (planned; contract verification required)
 - Backend-normalized place search and direct transit discovery
 - Installed GPS tracker data as the vehicle-location authority
 
