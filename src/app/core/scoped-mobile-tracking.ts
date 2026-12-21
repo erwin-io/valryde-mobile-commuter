@@ -1,5 +1,6 @@
+import { previewSocket, type ScopedPreviewSocket } from './scoped-preview-socket';
 import { HttpErrorResponse } from '@angular/common/http';
-import { catchError, combineLatest, exhaustMap, map, Observable, of, takeWhile, timeout, timer } from 'rxjs';
+import { catchError, combineLatest, map, merge, Observable, of, switchMap, takeWhile, timeout, timer } from 'rxjs';
 
 export type TrackingScope = 'route-direction' | 'fleet-group';
 export interface Vehicle {
@@ -58,10 +59,10 @@ export function decodeSnapshot(value: unknown, kind: TrackingScope, id: string):
   return { availability, snapshotAt, vehicles };
 }
 
-/** The caller unsubscribes on scope/role/view change; no mobile socket is opened in this slice. */
-export function scopedTracking(load: () => Observable<unknown>, kind: TrackingScope, id: string): Observable<TrackingView> {
+/** The caller unsubscribes on scope/role/view change; sockets require an explicitly configured secure preview endpoint. */
+export function scopedTracking(load: () => Observable<unknown>, kind: TrackingScope, id: string, preview?: ScopedPreviewSocket): Observable<TrackingView> {
   if (!uuid.test(id)) return of({ status: 'scope-lost', vehicles: [] });
-  const feed = timer(0, 15_000).pipe(exhaustMap(() => {
+  const feed = merge(timer(0, 15_000), previewSocket(preview, kind, id)).pipe(switchMap(() => {
     const started = performance.now();
     return load().pipe(
       timeout(8000),

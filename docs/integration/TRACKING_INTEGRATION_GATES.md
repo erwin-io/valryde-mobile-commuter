@@ -43,3 +43,7 @@ Use the standard browser/WebView WebSocket API over WSS to a VALRYDE endpoint on
 - Acceptance: role/scope denial, expiry/revocation, duplicate and out-of-order messages, lost delivery, reconnect/snapshot convergence and multi-instance behavior in preview. No performance or deployment result is implied.
 
 [Vercel WebSockets documentation](https://vercel.com/docs/functions/websockets)
+
+### Preview wiring
+
+The mobile socket is disabled by default. Set the build-time `trackingPreviewWsEndpoint` to the exact HTTPS API origin's WSS equivalent and its `/api/ws` path. For a separate preview gateway also set `trackingPreviewWsTrustedOrigin` to that one exact WSS origin (no path, query, fragment, wildcard, or credentials). The separate gateway must be the approved VALRYDE realtime deployment. Do not derive trust from user input. Use the scoped REST snapshots as the authority and retain the 15-second poll if WebSocket is disabled or unavailable. Preview integration is not production acceptance.

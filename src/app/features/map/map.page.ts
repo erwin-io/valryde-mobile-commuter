@@ -173,7 +173,10 @@ export class MapPage {
       const path = `${this.config.apiBaseUrl}/tracking/route-directions/${encodeURIComponent(id)}/vehicles`;
       const subscription = scopedTracking(() => http.get<unknown>(path, {
         context: new HttpContext().set(REQUIRES_AUTH, true),
-      }), 'route-direction', id).subscribe(result => this.tracking.set(result));
+      }), 'route-direction', id, this.config.trackingPreviewWsEndpoint && session ? {
+        endpoint: this.config.trackingPreviewWsEndpoint, trustedPreviewOrigin: this.config.trackingPreviewWsTrustedOrigin, apiBase: this.config.apiBaseUrl,
+        pageUrl: window.location.href, token: () => session.validAccessToken(),
+      } : undefined).subscribe(result => this.tracking.set(result));
       onCleanup(() => subscription.unsubscribe());
     });
     addIcons({ layersOutline, locateOutline, navigate, searchOutline });
