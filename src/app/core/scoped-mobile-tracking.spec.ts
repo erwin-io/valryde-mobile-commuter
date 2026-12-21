@@ -1,0 +1,40 @@
+import '@angular/compiler';
+import { HttpErrorResponse } from '@angular/common/http';
+import { type Observable, of, throwError } from 'rxjs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { decodeSnapshot, scopedTracking, type TrackingView } from './scoped-mobile-tracking';
+
+const id = 'a1111111-1111-4111-8111-111111111111';
+const jeepney = 'a2222222-2222-4222-8222-222222222222';
+const now = '2026-12-22T04:20:00Z';
+const position = { latitude: 10.31, longitude: 123.9, heading: 42, fixTime: now };
+const v = { jeepneyId: jeepney, directionId: id, routeCompliance: 'ON_ROUTE',
+  position, availableUntil: '2026-12-22T04:20:04Z' };
+const payload = { schemaVersion: 1, availability: 'AVAILABLE', scope: { kind: 'route-direction', id },
+  snapshotAt: now, vehicles: [v] };
+describe('scoped REST tracking', () => {
+  afterEach(() => vi.useRealTimers());
+  it('allowlists DTO fields and rejects cross-scope, duplicate and future coordinates', () => {
+    expect(decodeSnapshot({ ...payload, vehicles: [{ ...v, plate: 'SECRET' }] }, 'route-direction', id).vehicles)
+      .toEqual([v]);
+    expect(() => decodeSnapshot(payload, 'fleet-group', id)).toThrow();
+    expect(() => decodeSnapshot({ ...payload, vehicles: [v, v] }, 'route-direction', id)).toThrow();
+    expect(() => decodeSnapshot({ ...payload, vehicles: [{ ...v, position: { ...position, fixTime: '2026-12-22T04:21:00Z' } }] }, 'route-direction', id)).toThrow();
+  });
+  it('clears expired positions locally and stops polling permanently after permission loss', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'performance'] });
+    const seen: TrackingView[] = [];
+    const load = vi.fn<() => Observable<unknown>>();
+    load.mockImplementationOnce(() => of(payload));
+    load.mockImplementation(() => throwError(() => new HttpErrorResponse({ status: 403 })));
+    const sub = scopedTracking(load, 'route-direction', id).subscribe(view => seen.push(view));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(seen.at(-1)?.vehicles).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(seen.at(-1)?.vehicles).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(seen.at(-1)?.status).toBe('scope-lost');
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(sub.closed).toBe(true);
+  });
+});

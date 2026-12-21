@@ -1,4 +1,8 @@
-import { ChangeDetectorRef, Component, DestroyRef, inject, signal, viewChild } from '@angular/core';
+import { HttpClient, HttpContext } from '@angular/common/http';
+import { REQUIRES_AUTH } from '../../core/auth/auth-api.service';
+import { SessionService } from '../../core/auth/session.service';
+import { scopedTracking, type TrackingView } from '../../core/scoped-mobile-tracking';
+import { ChangeDetectorRef, Component, DestroyRef, effect, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AlertController } from '@ionic/angular/alert-controller';
@@ -95,6 +99,7 @@ import { TransitMapComponent } from './transit-map.component';
       >
         <ng-template>
           @if (selection.state(); as state) {
+            @if (tracking(); as live) { <p role="status"> {{ live.status === 'available' ? live.vehicles.length + ' current jeepneys' : 'Live tracking unavailable' }} </p> }
             <app-route-detail
               [state]="state"
               [direction]="selection.direction()"
@@ -155,7 +160,22 @@ export class MapPage {
   private stopWatch?: () => void;
   private locateRequest = 0;
 
+  protected readonly tracking = signal<TrackingView | null>(null);
+
   constructor() {
+    const http = inject(HttpClient, { optional: true });
+    const session = inject(SessionService, { optional: true });
+    effect(onCleanup => {
+      const id = this.selection.direction()?.id;
+      const user = session?.user();
+      this.tracking.set(null);
+      if (!http || !this.active() || !id || !user?.roles.includes('COMMUTER')) return;
+      const path = `${this.config.apiBaseUrl}/tracking/route-directions/${encodeURIComponent(id)}/vehicles`;
+      const subscription = scopedTracking(() => http.get<unknown>(path, {
+        context: new HttpContext().set(REQUIRES_AUTH, true),
+      }), 'route-direction', id).subscribe(result => this.tracking.set(result));
+      onCleanup(() => subscription.unsubscribe());
+    });
     addIcons({ layersOutline, locateOutline, navigate, searchOutline });
     inject(DestroyRef).onDestroy(() => {
       this.locateRequest++;
