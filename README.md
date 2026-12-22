@@ -60,3 +60,13 @@ Capacitor 8 requires Node 22+, Android Studio 2025.2.1 or newer, and an Android 
 - Keep architecture, UI/UX, integration, and test documentation in their corresponding folders under `docs/`.
 
 The canonical backend (`valryde-api`) and infrastructure (`valryde-infra`) repositories are read-only references for Agent C. Do not invent or locally duplicate unapproved shared API, DTO, realtime, or geospatial contracts.
+
+### Native production connectivity
+
+Optimized Capacitor builds use the hosted VALRYDE API and the separate trusted
+WebSocket gateway. Browser builds and local development keep the existing
+relative /api configuration. The API CORS and gateway WebSocket Origin
+allowlists must include the actual native WebView origins: https://localhost
+(Android with the HTTPS scheme) and capacitor://localhost (default iOS).
+The only trusted cross-origin socket is the configured Vercel gateway; scoped
+REST remains authoritative and polling remains available if the socket fails.

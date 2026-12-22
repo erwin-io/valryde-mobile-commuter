@@ -5,6 +5,11 @@ const config: CapacitorConfig = {
   appId: 'com.valryde.commuter',
   appName: 'VALRYDE',
   webDir: 'dist/valryde-mobile-commuter/browser',
+  server: {
+    hostname: 'localhost',
+    androidScheme: 'https',
+    iosScheme: 'capacitor',
+  },
 };
 
 export default config;

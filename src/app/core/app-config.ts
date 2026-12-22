@@ -3,7 +3,7 @@ import { InjectionToken } from '@angular/core';
 export interface AppConfig {
   /** VALRYDE API base, including the `/api` prefix. */
   apiBaseUrl: string;
-  /** Explicit secure preview endpoint; omit in production. */
+  /** Explicit WSS endpoint for a trusted hosted gateway. */
   trackingPreviewWsEndpoint?: string;
   trackingPreviewWsTrustedOrigin?: string;
   mapStyleUrl: string;
