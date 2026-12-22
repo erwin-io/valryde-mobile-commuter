@@ -1,3 +1,5 @@
+import { ReplaySubject } from 'rxjs';
+import { adaptiveTracking, type AdaptiveVehicle, type Center } from '../../core/adaptive-tracking';
 import { HttpClient, HttpContext } from '@angular/common/http';
 import { REQUIRES_AUTH } from '../../core/auth/auth-api.service';
 import { SessionService } from '../../core/auth/session.service';
@@ -45,6 +47,7 @@ import { TransitMapComponent } from './transit-map.component';
         [zoom]="config.defaultZoom"
         [userLocation]="userLocation()"
         [routeLine]="selection.line()"
+        [vehicles]="adaptiveVehicles()"
         [bottomInset]="sheetInset"
         [active]="active()"
         [perspective]="perspective()"
@@ -99,7 +102,6 @@ import { TransitMapComponent } from './transit-map.component';
       >
         <ng-template>
           @if (selection.state(); as state) {
-            @if (tracking(); as live) { <p role="status"> {{ live.status === 'available' ? live.vehicles.length + ' current jeepneys' : 'Live tracking unavailable' }} </p> }
             <app-route-detail
               [state]="state"
               [direction]="selection.direction()"
@@ -107,7 +109,13 @@ import { TransitMapComponent } from './transit-map.component';
               (directionChange)="chooseDirection($event)"
               (retry)="selection.retry()"
               (closed)="closeRoute()"
-            />
+            >
+            @if (config.trackingPreviewWsEndpoint && userLocation()) {
+              <ion-button fill="outline" (click)="toggleNearby()">{{ shareNearby() ? 'Stop nearby live sharing' : 'Enable nearby live tracking' }}</ion-button>
+              @if (shareNearby()) { <p role="status">{{ adaptiveVehicles().length }} nearby or estimated jeepneys · Green live / Gray estimated</p> }
+            }
+            @if (tracking(); as live) { <p role="status"> {{ live.status === 'available' ? live.vehicles.length + ' current jeepneys' : 'Live tracking unavailable' }} </p> }
+            </app-route-detail>
           }
         </ng-template>
       </ion-modal>
@@ -156,6 +164,10 @@ export class MapPage {
   readonly perspective = signal(false);
   /** The route sheet is an app-level overlay; present it only while the Map tab is the active page. */
   readonly active = signal(true);
+  readonly shareNearby = signal(false);
+  readonly adaptiveVehicles = signal<AdaptiveVehicle[]>([]);
+  private readonly foreground = signal(!document.hidden);
+  private readonly centers = new ReplaySubject<Center>(1);
   private explained = false;
   private stopWatch?: () => void;
   private locateRequest = 0;
@@ -169,7 +181,7 @@ export class MapPage {
       const id = this.selection.direction()?.id;
       const user = session?.user();
       this.tracking.set(null);
-      if (!http || !this.active() || !id || !user?.roles.includes('COMMUTER')) return;
+      if (!http || !this.active() || this.shareNearby() || !id || !user?.roles.includes('COMMUTER')) return;
       const path = `${this.config.apiBaseUrl}/tracking/route-directions/${encodeURIComponent(id)}/vehicles`;
       const subscription = scopedTracking(() => http.get<unknown>(path, {
         context: new HttpContext().set(REQUIRES_AUTH, true),
@@ -179,9 +191,33 @@ export class MapPage {
       } : undefined).subscribe(result => this.tracking.set(result));
       onCleanup(() => subscription.unsubscribe());
     });
+    effect(() => {
+      const location = this.userLocation();
+      if (this.shareNearby() && this.foreground() && this.active() && location)
+        this.centers.next({ longitude: location[0], latitude: location[1] });
+    });
+    effect(onCleanup => {
+      const id = this.selection.direction()?.id;
+      const user = session?.user();
+      this.adaptiveVehicles.set([]);
+      if (!this.shareNearby() || !this.foreground() || !this.active() || !id || !session ||
+          !user?.roles.includes('COMMUTER') || !this.config.trackingPreviewWsEndpoint) return;
+      const subscription = adaptiveTracking({
+        endpoint: this.config.trackingPreviewWsEndpoint, trustedPreviewOrigin: this.config.trackingPreviewWsTrustedOrigin,
+        apiBase: this.config.apiBaseUrl, pageUrl: window.location.href, token: () => session.validAccessToken(),
+      }, id, this.centers).subscribe(rows => this.adaptiveVehicles.set(rows));
+      onCleanup(() => subscription.unsubscribe());
+    });
+    const visibility = () => {
+      this.foreground.set(!document.hidden);
+      if (document.hidden) { this.shareNearby.set(false); this.adaptiveVehicles.set([]); this.stopFollowing(); }
+    };
+    document.addEventListener('visibilitychange', visibility);
+    inject(DestroyRef).onDestroy(() => document.removeEventListener('visibilitychange', visibility));
     addIcons({ layersOutline, locateOutline, navigate, searchOutline });
     inject(DestroyRef).onDestroy(() => {
       this.locateRequest++;
+      this.shareNearby.set(false);
       this.stopFollowing();
     });
     // ?route=<id>&direction=<id> keeps the selection deep-linkable and back-navigable.
@@ -194,6 +230,22 @@ export class MapPage {
       });
     // Use location silently only when already granted; otherwise wait for an explicit tap.
     void this.locateIfGranted();
+  }
+
+  async toggleNearby(): Promise<void> {
+    if (this.shareNearby()) { this.shareNearby.set(false); this.adaptiveVehicles.set([]); if (!this.following()) this.stopFollowing(); return; }
+    if (!this.active() || !this.foreground() || !this.userLocation()) return;
+    const alert = await this.alerts.create({
+      header: 'Enable nearby live tracking?',
+      message: 'While this map is open, your selected current GPS location is sent securely to VALRYDE to find nearby jeepneys. It is not shared with riders. You can stop this at any time.',
+      buttons: [{ text: 'Not now', role: 'cancel' }, { text: 'Enable', role: 'confirm' }],
+    });
+    await alert.present();
+    if ((await alert.onDidDismiss()).role !== 'confirm' || !this.active() || !this.foreground()) return;
+    const request = ++this.locateRequest;
+    if (!(await this.showMyLocation(request)) || !this.active() || !this.foreground()) return;
+    this.shareNearby.set(true);
+    if (!this.following() && !this.stopWatch) await this.startFollowing();
   }
 
   openSearch(): void {
@@ -215,6 +267,9 @@ export class MapPage {
   closeRoute(): void {
     // didDismiss also fires when the sheet is hidden for a tab change; keep the selection then.
     if (!this.active() || this.selection.state() === null) return;
+    this.shareNearby.set(false);
+    this.adaptiveVehicles.set([]);
+    if (!this.following()) this.stopFollowing();
     void this.router.navigate([], { queryParams: { route: null, direction: null }, replaceUrl: true });
   }
 
@@ -226,6 +281,8 @@ export class MapPage {
   /** Ionic lifecycle: hide the route sheet before another tab shows. */
   ionViewWillLeave(): void {
     this.active.set(false);
+    this.shareNearby.set(false);
+    this.adaptiveVehicles.set([]);
     this.locateRequest++;
     this.locating.set(false);
     // Ionic detaches change detection from pages that leave, so apply [isOpen]=false now.
@@ -239,6 +296,9 @@ export class MapPage {
 
   stopFollowing(): void {
     this.following.set(false);
+    // Camera following and foreground proximity consent are separate. A map pan does
+    // not revoke the separately consented location feed while this page is visible.
+    if (this.shareNearby() && this.foreground() && this.active()) return;
     this.stopWatch?.();
     this.stopWatch = undefined;
   }
@@ -260,8 +320,10 @@ export class MapPage {
         if (!allowed) return;
       }
     }
-    if ((await this.showMyLocation(request)) && request === this.locateRequest && this.active())
-      await this.startFollowing();
+    if ((await this.showMyLocation(request)) && request === this.locateRequest && this.active()) {
+      if (this.stopWatch) this.following.set(true);
+      else await this.startFollowing();
+    }
   }
 
   private async locateIfGranted(): Promise<void> {
@@ -278,6 +340,8 @@ export class MapPage {
         if (this.following()) this.map()?.focus(position, true);
       },
       (result) => {
+        this.shareNearby.set(false);
+        this.adaptiveVehicles.set([]);
         this.stopFollowing();
         void this.toast(
           result.kind === 'denied'
@@ -287,7 +351,7 @@ export class MapPage {
       },
     );
     // Following may have ended (pan, tab change, error) while the watch was starting.
-    if (this.following()) this.stopWatch = stop;
+    if (this.following() || (this.shareNearby() && this.active() && this.foreground())) this.stopWatch = stop;
     else stop();
   }
 
@@ -321,7 +385,7 @@ export class MapPage {
     const alert = await this.alerts.create({
       header: 'Show where you are?',
       message:
-        'VALRYDE uses your location only on this device to center the map near you. It is not sent to our servers.',
+        'VALRYDE can center the map using location on your device. Nearby live tracking requires separate permission to send your foreground map location to VALRYDE.',
       buttons: [
         { text: 'Not now', role: 'cancel' },
         { text: 'Allow', role: 'confirm' },

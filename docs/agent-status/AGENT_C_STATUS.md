@@ -1,5 +1,14 @@
 # VALRYDE — Agent C Status
 
+## Adaptive live tracking software prerequisite (2026-12-22)
+
+- Items #19, #23, #29–31: opt-in foreground location consent, exact authorized WSS gateway with centerVersion causal checks. The update-center protocol sends only consented foreground coordinates; route scope and token remain unchanged. No test-location environment flags or physical phone dependency.
+- Added scoped adaptive decoder, marker layer showing mapped live/estimated tiers and removal on teardown; component tests and WSS protocol unit tests cover scope, distance, stale center, and unsubscribe. No fake movement beyond received fixes.
+- Cloud checkout on main; original commuter baseline 181 tests, full candidate 186 passed; additional camera-pan consent regression passed in targeted 17/17 suite; typecheck, lint, and dev/production build passed. Driver/operator fleet scope intentionally unchanged; cloud baseline 221 tests and build passed.
+- Actual authenticated cloud Chromium browser PASS: real Traccar → Bridge → PostGIS/Redis/H3 hot API and WSS, foreground consent, live MapLibre marker, estimated distant marker, >5 km removal after centerVersion change, re-entry and stop clearing. External deterministic navigator watchPosition stream is test harness only; independent native Chrome geolocation change proved transient POSITION_UNAVAILABLE, which the real client fails closed on. No physical devices, app mock env settings, production data or deploy. Sustained production load, full scenario feed and #72 hardware acceptance remain separate.
+- Next: Tech Lead integrates verified candidate and completes remaining full-scenario/load/hosted gates; no assertion of Tech Lead approval, final frontend backlog completion, or physical acceptance.
+
+
 ## Current snapshot
 
 - Updated at (ISO 8601, Asia/Manila): 2026-10-22T13:35:07+08:00 (preserved historical entries may contain later wall-clock stamps from prior executors)

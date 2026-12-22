@@ -15,6 +15,7 @@ class FakeTransitMap {
   readonly center = input<[number, number]>();
   readonly zoom = input<number>();
   readonly userLocation = input<[number, number] | null>(null);
+  readonly vehicles = input<unknown[]>([]);
   readonly routeLine = input<unknown>(null);
   readonly bottomInset = input(0);
   readonly active = input(true);
@@ -193,6 +194,22 @@ describe('MapPage recenter', () => {
       map().focus.mockClear();
       watcher.onPosition?.([123.95, 10.4]);
       expect(map().focus).not.toHaveBeenCalled();
+    });
+
+    it('keeps separately consented nearby location active after a camera pan, then stops on tab leave', async () => {
+      const { page, watcher, map } = await setup(located);
+      await page.recenter();
+      page.shareNearby.set(true);
+      map().userPanned.emit();
+      expect(page.following()).toBe(false);
+      expect(page.shareNearby()).toBe(true);
+      expect(watcher.stop).not.toHaveBeenCalled();
+      watcher.onPosition?.([123.93, 10.35]);
+      expect(page.userLocation()).toEqual([123.93, 10.35]);
+      page.ionViewWillLeave();
+      page.ionViewDidLeave();
+      expect(page.shareNearby()).toBe(false);
+      expect(watcher.stop).toHaveBeenCalled();
     });
 
     it('leaving the Map tab stops following', async () => {

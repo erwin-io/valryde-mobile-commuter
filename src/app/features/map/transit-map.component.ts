@@ -12,6 +12,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { IonSpinner } from '@ionic/angular/ion-spinner';
+import type { AdaptiveVehicle } from '../../core/adaptive-tracking';
 import type { FeatureCollection } from 'geojson';
 import { GeoJSONSource, Map as MapLibreMap, MapOptions, setWorkerUrl } from 'maplibre-gl';
 import { StatePanelComponent } from '../../shared/state-panel.component';
@@ -51,6 +52,7 @@ export const MAP_FACTORY = new InjectionToken<(options: MapOptions) => MapLike>(
 });
 
 const USER_LOCATION_SOURCE = 'valryde-user-location';
+const VEHICLE_SOURCE = 'valryde-adaptive-vehicles';
 const ROUTE_SOURCE = 'valryde-route';
 const ROUTE_CASING_LAYER = 'valryde-route-casing';
 const ROUTE_LINE_LAYER = 'valryde-route-line';
@@ -110,6 +112,7 @@ export class TransitMapComponent {
   readonly center = input.required<LngLat>();
   readonly zoom = input.required<number>();
   readonly userLocation = input<LngLat | null>(null);
+  readonly vehicles = input<AdaptiveVehicle[]>([]);
   readonly routeLine = input<RouteLine | null>(null);
   /** Pixels hidden by overlays at the bottom (e.g. a sheet), used when fitting a route. */
   readonly bottomInset = input(0);
@@ -145,6 +148,14 @@ export class TransitMapComponent {
     effect(() => {
       const position = this.userLocation();
       if (this.state() === 'ready') this.renderUserLocation(position);
+    });
+
+    effect(() => {
+      const vehicles = this.vehicles();
+      if (this.state() === 'ready') this.map?.getSource<GeoJSONSource>(VEHICLE_SOURCE)?.setData({
+        type: 'FeatureCollection', features: vehicles.map(v => ({ type: 'Feature',
+          properties: { tier: v.tier }, geometry: { type: 'Point', coordinates: [v.position.longitude, v.position.latitude] } })),
+      });
     });
 
     effect(() => {
@@ -213,6 +224,9 @@ export class TransitMapComponent {
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { 'line-color': '#0B6E4F', 'line-width': 5 },
       });
+      map.addSource(VEHICLE_SOURCE, { type: 'geojson', data: emptyCollection() });
+      map.addLayer({ id: VEHICLE_SOURCE, source: VEHICLE_SOURCE, type: 'circle',
+        paint: { 'circle-radius': 6, 'circle-color': ['match', ['get','tier'],'live','#0B6E4F','#808080'], 'circle-stroke-color': '#FFFFFF','circle-stroke-width': 2 } });
       map.addSource(USER_LOCATION_SOURCE, { type: 'geojson', data: emptyCollection() });
       map.addLayer({
         id: USER_LOCATION_SOURCE,

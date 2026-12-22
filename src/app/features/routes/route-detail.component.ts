@@ -80,6 +80,7 @@ export type RouteDetailState =
       </ion-toolbar>
     </ion-header>
     <ion-content>
+      <ng-content />
       @switch (state().status) {
         @case ('loading') {
           <div class="loading" aria-busy="true" role="status" aria-label="Loading route">

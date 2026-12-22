@@ -1,0 +1,143 @@
+import { Observable } from 'rxjs';
+import { decodeSnapshot, type Vehicle } from './scoped-mobile-tracking';
+import type { ScopedPreviewSocket } from './scoped-preview-socket';
+
+export type Center = { latitude: number; longitude: number };
+export type AdaptiveVehicle = Vehicle & { tier: 'live' | 'estimated'; distanceMeters: number };
+export function decodeAdaptive(value: unknown, direction: string): { vehicles: AdaptiveVehicle[]; snapshotAt: string } {
+  const snapshot = decodeSnapshot(value, 'route-direction', direction);
+  const frame = value as { type?: unknown; vehicles: { tier?: unknown; distanceMeters?: unknown }[] };
+  if (frame.type !== 'tracking-snapshot') throw new Error('Invalid adaptive frame');
+  const vehicles = snapshot.vehicles.map((v, i): AdaptiveVehicle => {
+    const raw = frame.vehicles[i], tier = raw.tier, distanceMeters = raw.distanceMeters;
+    if ((tier !== 'live' && tier !== 'estimated') || typeof distanceMeters !== 'number' ||
+        !Number.isFinite(distanceMeters) || distanceMeters < 0 || distanceMeters > 5000 ||
+        (tier === 'live' && distanceMeters > 3000)) throw new Error('Invalid tracking tier');
+    return { ...v, tier, distanceMeters };
+  });
+  return { vehicles, snapshotAt: snapshot.snapshotAt };
+}
+const vehicleIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+export function applyAdaptiveDelta(value: unknown, direction: string, previous: AdaptiveVehicle[]): { vehicles: AdaptiveVehicle[]; snapshotAt: string } {
+  if (!value || typeof value !== 'object') throw new Error('Invalid delta');
+  const delta = value as Record<string, unknown>;
+  const changes = delta['positions'], removed = delta['removedVehicleIds'];
+  if (delta['type'] !== 'tracking-delta' || !Array.isArray(changes) || !Array.isArray(removed) ||
+      changes.length > 1000 || removed.length > 1000 ||
+      (delta['availability'] === 'UNAVAILABLE' && changes.length)) throw new Error('Invalid delta');
+  const ids = new Set<string>();
+  for (const id of removed as unknown[]) {
+    if (typeof id !== 'string' || !vehicleIdPattern.test(id) || ids.has(id)) throw new Error('Invalid removed vehicle ID');
+    ids.add(id);
+  }
+  const update = decodeAdaptive({ ...delta, type: 'tracking-snapshot', vehicles: changes }, direction);
+  const rows = new Map(previous.map(row => [row.jeepneyId, row]));
+  for (const id of ids) if (!rows.delete(id)) throw new Error('Unknown removed vehicle');
+  for (const changed of update.vehicles) {
+    if (ids.has(changed.jeepneyId)) throw new Error('Contradictory vehicle update');
+    const old = rows.get(changed.jeepneyId);
+    if (old && Date.parse(changed.position.fixTime) < Date.parse(old.position.fixTime)) throw new Error('Out of order fix');
+    rows.set(changed.jeepneyId, changed);
+  }
+  if (rows.size > 1000 || (delta['availability'] === 'UNAVAILABLE' && rows.size)) throw new Error('Invalid adaptive state');
+  return { vehicles: [...rows.values()], snapshotAt: update.snapshotAt };
+}
+function validCenter(center: Center): boolean {
+  return Number.isFinite(center.latitude) && Math.abs(center.latitude) <= 90 &&
+    Number.isFinite(center.longitude) && Math.abs(center.longitude) <= 180;
+}
+/** Only called after explicit consent; no token or center is sent to an untrusted origin. */
+export function adaptiveTracking(options: ScopedPreviewSocket, direction: string, centers: Observable<Center>): Observable<AdaptiveVehicle[]> {
+  return new Observable(sub => {
+    let endpoint: URL;
+    try {
+      endpoint = new URL(options.endpoint ?? '');
+      const api = new URL(options.apiBase, options.pageUrl);
+      const trusted = options.trustedPreviewOrigin ? new URL(options.trustedPreviewOrigin) : undefined;
+      if (api.protocol !== 'https:' || endpoint.protocol !== 'wss:' ||
+          (api.host !== endpoint.host && !(trusted?.origin === endpoint.origin && trusted.protocol === 'wss:' &&
+            trusted.pathname === '/' && !trusted.username && !trusted.password && !trusted.search && !trusted.hash)) ||
+          endpoint.pathname !== api.pathname.replace(/\/$/, '') + '/ws' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+        sub.next([]); sub.complete(); return;
+      }
+    } catch { sub.next([]); sub.complete(); return; }
+    let socket: WebSocket | undefined, center: Center | undefined, initial: Center | undefined;
+    let version = 0;
+    let deltaSequence: number | null = null;
+    let baseline = false;
+    let ready = false, connecting = false, terminated = false, previousAt = -Infinity, receivedAt = 0;
+    let rows: AdaptiveVehicle[] = [], retry: ReturnType<typeof setTimeout> | undefined;
+    let handshake: ReturnType<typeof setTimeout> | undefined;
+    const clear = () => { rows = []; sub.next([]); };
+    const schedule = () => { if (!terminated && !sub.closed) retry = setTimeout(() => void connect(), 2000); };
+    const close = (s: WebSocket, terminal = false) => {
+      if (socket !== s) return;
+      socket = undefined; ready = false; clearTimeout(handshake); clear(); s.close();
+      if (terminal) { terminated = true; sub.complete(); } else schedule();
+    };
+    async function connect(): Promise<void> {
+      if (connecting || socket || !center || terminated || sub.closed) return;
+      connecting = true;
+      try {
+        const token = await options.token();
+        if (!token || terminated || sub.closed || !center) return;
+        const s = (options.connect ?? ((url: string) => new WebSocket(url)))(endpoint.toString());
+        socket = s; ready = false; version = 0; deltaSequence = null; baseline = false; previousAt = -Infinity; initial = center;
+        handshake = setTimeout(() => close(s), 10_000);
+        s.addEventListener('open', () => {
+          if (socket !== s || sub.closed || !center) return;
+          initial = center;
+          try { s.send(JSON.stringify({ type: 'authenticate', token, scope: { kind: 'route-direction', id: direction, center }, capabilities: ['tracking-delta-v1'] })); }
+          catch { close(s); }
+        });
+        s.addEventListener('message', event => {
+          if (socket !== s || sub.closed || typeof event.data !== 'string' || event.data.length > 512 * 1024) return;
+          try {
+            const value = JSON.parse(event.data) as { type?: unknown; schemaVersion?: unknown; mode?: unknown; centerVersion?: unknown; delivery?: unknown; sequence?: unknown };
+            if (!ready && value.type === 'ready' && value.schemaVersion === 1 && value.mode === 'push') { ready = true; clearTimeout(handshake); return; }
+            if (!ready) return;
+            if (typeof value.centerVersion !== 'number' || !Number.isInteger(value.centerVersion) || value.centerVersion < 0) { close(s); return; }
+            if (value.centerVersion < version) return; // delayed previous geographic scope
+            if (value.centerVersion !== version || value.schemaVersion !== 1) { close(s); return; }
+            let snapshot: {vehicles: AdaptiveVehicle[]; snapshotAt: string};
+            if (value.type === 'tracking-snapshot') {
+              if (value.delivery === 'delta-v1') {
+                if (baseline || value.sequence !== 0) { close(s); return; }
+                deltaSequence = 0;
+              } else if (value.delivery !== undefined || value.sequence !== undefined || deltaSequence !== null) { close(s); return; }
+              snapshot = decodeAdaptive(value, direction);
+              baseline = true;
+            } else if (value.type === 'tracking-delta') {
+              if (!baseline || deltaSequence === null || value.sequence !== deltaSequence + 1) { close(s); return; }
+              snapshot = applyAdaptiveDelta(value, direction, rows);
+              deltaSequence++;
+            } else { close(s); return; }
+            const at = Date.parse(snapshot.snapshotAt);
+            if (at < previousAt) { close(s); return; }
+            previousAt = at; receivedAt = performance.now(); rows = snapshot.vehicles;
+            emit();
+          } catch { close(s); }
+        });
+        s.addEventListener('error', () => close(s));
+        s.addEventListener('close', event => close(s, event.code === 1008 && event.reason !== 'Reauthenticate'));
+      } catch { schedule(); } finally { connecting = false; }
+    }
+    const emit = () => {
+      const now = previousAt + performance.now() - receivedAt + 1000;
+      sub.next(rows.filter(v => Date.parse(v.availableUntil) > now));
+    };
+    const centersSub = centers.subscribe(next => {
+      if (!validCenter(next)) { center = undefined; clear(); if(socket)close(socket, true); return; }
+      center = next;
+      if (!socket && !retry) void connect();
+    });
+    const updates = setInterval(() => {
+      const s = socket;
+      if (ready && center && initial && s && (center.latitude !== initial.latitude || center.longitude !== initial.longitude)) {
+        try { s.send(JSON.stringify({ type: 'update-center', center })); version++; deltaSequence = null; baseline = false; initial = center; clear(); } catch { close(s); }
+      }
+      if (rows.length) emit();
+    }, 1100);
+    return () => { terminated = true; centersSub.unsubscribe(); clearTimeout(retry); clearTimeout(handshake); clearInterval(updates); const s=socket; socket=undefined; s?.close(); };
+  });
+}

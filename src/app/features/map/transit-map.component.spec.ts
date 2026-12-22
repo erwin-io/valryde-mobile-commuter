@@ -94,7 +94,7 @@ describe('TransitMapComponent', () => {
     expect(fixture.componentInstance.state()).toBe('ready');
     const layerIds = maps[0].addLayer.mock.calls.map(([layer]) => layer.id);
     // The user-location dot is added last so it draws above the route line.
-    expect(layerIds).toEqual(['valryde-route-casing', 'valryde-route-line', 'valryde-user-location']);
+    expect(layerIds).toEqual(['valryde-route-casing', 'valryde-route-line', 'valryde-adaptive-vehicles', 'valryde-user-location']);
     expect(fixture.nativeElement.textContent).not.toContain('Loading map');
   });
 
@@ -142,6 +142,25 @@ describe('TransitMapComponent', () => {
     expect(maps[0].data['valryde-user-location'].features).toEqual([
       expect.objectContaining({ geometry: { type: 'Point', coordinates: [121.05, 14.55] } }),
     ]);
+  });
+
+  it('renders live and estimated scope markers and clears them when the feed stops', async () => {
+    const fixture = await render();
+    maps[0].emit('load');
+    const p = {latitude:10.31,longitude:123.91,heading:0,fixTime:'2026-12-22T00:00:00.000Z'};
+    const base={directionId:'test-scope',routeCompliance:'ON_ROUTE',availableUntil:'2026-12-22T00:00:30.000Z'};
+    fixture.componentRef.setInput('vehicles',[
+      {...base,jeepneyId:'near',tier:'live',distanceMeters:150,position:p},
+      {...base,jeepneyId:'far',tier:'estimated',distanceMeters:3500,position:{...p,longitude:123.95}},
+    ]);
+    await fixture.whenStable();
+    expect(maps[0].data['valryde-adaptive-vehicles'].features).toEqual([
+      expect.objectContaining({properties:{tier:'live'},geometry:{type:'Point',coordinates:[123.91,10.31]}}),
+      expect.objectContaining({properties:{tier:'estimated'},geometry:{type:'Point',coordinates:[123.95,10.31]}}),
+    ]);
+    fixture.componentRef.setInput('vehicles',[]);
+    await fixture.whenStable();
+    expect(maps[0].data['valryde-adaptive-vehicles'].features).toEqual([]);
   });
 
   const line: RouteLine = {
