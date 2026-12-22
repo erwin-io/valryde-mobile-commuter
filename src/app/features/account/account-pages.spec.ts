@@ -78,9 +78,28 @@ describe('Account pages', () => {
   describe('SignInPage', () => {
     it('does not call the API while the form is invalid', async () => {
       const { page } = render(SignInPage);
-      page.form.setValue({ email: 'not-an-email', password: '' });
-      await page.submit();
+      for (const fields of [
+        { email: 'not-an-email', password: '' },
+        { email: '', password: 'x' },
+        { email: '   ', password: 'x' },
+      ]) {
+        page.form.setValue(fields);
+        expect(page.form.invalid).toBe(true);
+        await page.submit();
+      }
       expect(session.signIn).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { email: 'username', password: 'x' },
+      { email: 'u'.repeat(300), password: 'p'.repeat(150) },
+    ])('passes nonempty credentials to the server without format or length checks', async (fields) => {
+      session.signIn.mockRejectedValue(apiError(401, 'INVALID_CREDENTIALS'));
+      const { page } = render(SignInPage);
+      page.form.setValue(fields);
+      expect(page.form.valid).toBe(true);
+      await page.submit();
+      expect(session.signIn).toHaveBeenCalledWith(fields.email, fields.password);
     });
 
     it('signs in with a trimmed email and returns to the account tab', async () => {

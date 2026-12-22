@@ -17,7 +17,7 @@ import { firstValueFrom } from 'rxjs';
 import { AuthApiService } from '../../core/auth/auth-api.service';
 import { apiErrorCode, authErrorMessage } from '../../core/auth/auth-errors';
 import { SessionService } from '../../core/auth/session.service';
-import { EMAIL_ERROR, emailValidators, trimmed } from './auth-form';
+import { trimmed } from './auth-form';
 
 @Component({
   selector: 'app-sign-in-page',
@@ -50,12 +50,12 @@ import { EMAIL_ERROR, emailValidators, trimmed } from './auth-form';
           <ion-item>
             <ion-input
               formControlName="email"
-              type="email"
+              type="text"
               label="Email"
               labelPlacement="stacked"
-              autocomplete="email"
+              autocomplete="username"
               inputmode="email"
-              [errorText]="emailError"
+              errorText="Enter your email."
             />
           </ion-item>
           <ion-item>
@@ -109,10 +109,9 @@ export class SignInPage {
   private readonly router = inject(Router);
 
   readonly form = new FormGroup({
-    email: new FormControl('', { nonNullable: true, validators: emailValidators }),
+    email: new FormControl('', { nonNullable: true, validators: [(control) => trimmed(control.value) ? null : { required: true }] }),
     password: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
   });
-  protected readonly emailError = EMAIL_ERROR;
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
   readonly notice = signal<string | null>(null);

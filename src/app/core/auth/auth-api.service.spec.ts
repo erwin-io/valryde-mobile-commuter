@@ -27,13 +27,13 @@ describe('AuthApiService', () => {
   });
 
   it('sends credentials in the login body, never in the URL', async () => {
-    const result = firstValueFrom(api.login('rider@example.test', 'correct horse battery'));
+    const result = firstValueFrom(api.login('username', 'x'));
     const request = backend.expectOne('/api/auth/login');
 
     expect(request.request.params.keys()).toEqual([]);
     expect(request.request.body).toEqual({
-      email: 'rider@example.test',
-      password: 'correct horse battery',
+      email: 'username',
+      password: 'x',
     });
     request.flush({});
     await result;
