@@ -8,12 +8,12 @@ import { GOOGLE_SIGN_IN } from '../../core/auth/google-sign-in';
 import { AuthApiService } from '../../core/auth/auth-api.service';
 import { testUser } from '../../core/auth/auth.test-helpers';
 import { SessionService, SessionStatus } from '../../core/auth/session.service';
-import { AccountPage } from './account.page';
-import { EmailLinkPage } from './email-link.page';
-import { EmailRequestPage } from './email-request.page';
-import { PasswordPage } from './password.page';
-import { RegisterPage } from './register.page';
-import { SignInPage } from './sign-in.page';
+import { AccountPage } from './account/account.page';
+import { EmailLinkPage } from './email-link/email-link.page';
+import { EmailRequestPage } from './email-request/email-request.page';
+import { PasswordPage } from './password/password.page';
+import { RegisterPage } from './register/register.page';
+import { SignInPage } from './sign-in/sign-in.page';
 
 const apiError = (status: number, code: string) =>
   new HttpErrorResponse({

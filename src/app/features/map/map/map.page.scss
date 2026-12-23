@@ -1,0 +1,39 @@
+
+    .recenter {
+      top: calc(var(--ion-safe-area-top, 0px) + 72px);
+      right: 16px;
+    }
+    .perspective {
+      top: calc(var(--ion-safe-area-top, 0px) + 132px);
+      right: 16px;
+    }
+    ion-fab-button { --box-shadow: 0 2px 10px #17211d26; }
+    .tracking-card { margin: 6px 16px 20px; padding: 12px; border: 1px solid var(--valryde-border); border-radius: 12px; background: var(--valryde-surface); }
+    .tracking-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .tracking-title h2 { margin: 0; font-size: 17px; font-weight: 600; }
+    .tracking-card ion-note { display: block; padding-block: 8px; color: var(--valryde-muted); }
+    .tracking-card ion-button { min-height: 44px; text-transform: none; }
+    .tracking-card ion-list { background: transparent; }
+    .selected-details { background: var(--valryde-background) !important; border-radius: 8px; }
+    .selected-details ion-item { --background: transparent; --padding-start: 10px; --inner-padding-end: 8px; }
+    .selected-details ion-item ion-icon[slot='start'] { margin-inline-end: 10px; }
+    .selected-details ion-button { min-width: 44px; }
+    .vehicle-swatch { display: inline-block; width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--valryde-muted); flex-shrink: 0; vertical-align: middle; }
+
+    .map-search {
+      position: absolute;
+      z-index: 2;
+      top: calc(var(--ion-safe-area-top, 0px) + 12px);
+      left: 16px;
+      right: 16px;
+    }
+    .map-search ion-button {
+      --background: var(--valryde-surface);
+      --color: var(--valryde-text);
+      --box-shadow: 0 2px 12px #17211d1a;
+      min-height: 48px;
+      --border-radius: 12px;
+      margin: 0;
+      text-transform: none;
+      font-weight: 500;
+    }

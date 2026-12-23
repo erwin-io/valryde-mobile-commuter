@@ -3,8 +3,8 @@ import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } f
 import { Subscription } from 'rxjs';
 import { toApiFailure } from '../../core/api-failure';
 import { ConnectivityService } from '../../core/connectivity.service';
-import { RouteLine } from '../map/transit-map.component';
-import { RouteDetailState } from './route-detail.component';
+import { RouteLine } from '../map/transit-map/transit-map.component';
+import { RouteDetailState } from './route-detail/route-detail.component';
 import { RouteCacheService } from './route-cache.service';
 import { drawableCoordinates, routeColor } from './route-geometry';
 import { TransitRoutesService } from './transit-routes.service';

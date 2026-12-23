@@ -1,0 +1,16 @@
+ <div class="or" aria-hidden="true"><span></span>or<span></span></div>
+    <ion-button
+      class="google-action"
+      type="button"
+      expand="block"
+      fill="clear"
+      aria-label="Sign in with Google"
+      [disabled]="disabled()"
+      (click)="selected.emit()"
+    >
+      @if (loading()) {
+        <ion-spinner aria-hidden="true" name="crescent" /> Signing in with Google...
+      } @else {
+        <img src="google-signin-white.png" alt="" width="180" height="40" />
+      }
+    </ion-button>

@@ -3,11 +3,11 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { Subject, of, throwError } from 'rxjs';
 import { REFRESH_TOKEN_STORE } from '../../core/auth/refresh-token-store';
-import { RouteDetailComponent } from '../routes/route-detail.component';
+import { RouteDetailComponent } from '../routes/route-detail/route-detail.component';
 import { direction, transitRoute } from '../routes/test-fixtures';
 import { TransitRoutesService } from '../routes/transit-routes.service';
 import { FAVORITES_STORE, FavoritesService, MAX_FAVORITES } from './favorites.service';
-import { FavoritesPage } from './favorites.page';
+import { FavoritesPage } from './favorites/favorites.page';
 
 /** In-memory Preferences stand-in; `delays` lets a test hold individual writes open. */
 function fakePreferences(initial: string | null = null) {

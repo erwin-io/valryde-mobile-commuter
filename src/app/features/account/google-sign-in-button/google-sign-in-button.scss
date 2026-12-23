@@ -1,0 +1,36 @@
+
+    :host {
+      display: block;
+    }
+    .or {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: 16px 0 8px;
+      color: var(--valryde-muted);
+      font-size: 14px;
+    }
+    .or span {
+      flex: 1;
+      height: 1px;
+      background: var(--valryde-border);
+    }
+    .google-action {
+      min-height: 48px;
+      margin: 0;
+      --background: transparent;
+      --color: var(--valryde-text);
+      --box-shadow: none;
+      --padding-start: 0;
+      --padding-end: 0;
+    }
+    img {
+      display: block;
+      object-fit: contain;
+      max-width: 100%;
+    }
+    ion-spinner {
+      width: 18px;
+      height: 18px;
+      margin-inline-end: 8px;
+    }

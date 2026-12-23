@@ -1,0 +1,28 @@
+
+    h2 {
+      font-weight: 600;
+      white-space: normal;
+    }
+    p {
+      white-space: normal;
+    }
+    .loading {
+      padding: 16px;
+    }
+    .skeleton,
+    .skeleton-title {
+      width: 60%;
+      height: 16px;
+    }
+    .skeleton-line {
+      width: 80%;
+      height: 14px;
+    }
+    .device-note {
+      display: block;
+      margin: 16px;
+      font-size: 14px;
+    }
+    .storage-error {
+      color: var(--valryde-danger);
+    }

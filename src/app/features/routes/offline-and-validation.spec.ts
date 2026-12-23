@@ -5,11 +5,11 @@ import { Router, provideRouter } from '@angular/router';
 import { Subject, TimeoutError, firstValueFrom, throwError } from 'rxjs';
 import { toApiFailure } from '../../core/api-failure';
 import { APP_CONFIG } from '../../core/app-config';
-import { RouteBadgeComponent } from './route-badge.component';
+import { RouteBadgeComponent } from './route-badge/route-badge.component';
 import { ROUTE_CACHE_STORAGE, RouteCacheService } from './route-cache.service';
 import { FALLBACK_ROUTE_COLOR, routeColor } from './route-geometry';
 import { RouteSelectionService } from './route-selection.service';
-import { RoutesPage } from './routes.page';
+import { RoutesPage } from './routes/routes.page';
 import { transitRoute } from './test-fixtures';
 import { ROUTE_REQUEST_TIMEOUT_MS, TransitRoute, TransitRoutePage, TransitRoutesService } from './transit-routes.service';
 

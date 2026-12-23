@@ -1,0 +1,107 @@
+
+    <ion-header>
+      <ion-toolbar>
+        <ion-buttons slot="start"><ion-back-button defaultHref="/tabs/account" /></ion-buttons>
+        <ion-title>Sign in</ion-title>
+      </ion-toolbar>
+    </ion-header>
+    <ion-content>
+      <div class="account-layout">
+        <div class="account-intro">
+          <h1>Welcome back</h1>
+          <p>Sign in to manage your commuter account.</p>
+        </div>
+        <form
+          class="account-form"
+          [attr.aria-busy]="busy()"
+          [formGroup]="form"
+          (ngSubmit)="submit()"
+        >
+          <ion-input
+            fill="outline"
+            mode="md"
+            [readonly]="busy()"
+            formControlName="email"
+            [class.ion-touched]="form.controls.email.touched"
+            [class.ion-untouched]="!form.controls.email.touched"
+            type="text"
+            label="Email"
+            labelPlacement="stacked"
+            autocomplete="username"
+            autocapitalize="off"
+            [spellcheck]="false"
+            enterkeyhint="next"
+            inputmode="email"
+            errorText="Enter your email."
+          />
+          <ion-input
+            fill="outline"
+            mode="md"
+            [readonly]="busy()"
+            formControlName="password"
+            [class.ion-touched]="form.controls.password.touched"
+            [class.ion-untouched]="!form.controls.password.touched"
+            type="password"
+            label="Password"
+            labelPlacement="stacked"
+            autocomplete="current-password"
+            [clearOnEdit]="false"
+            enterkeyhint="done"
+            errorText="Enter your password."
+          >
+            <ion-input-password-toggle slot="end" />
+          </ion-input>
+          @if (error(); as message) {
+            <ion-note class="message" color="danger" role="alert">{{ message }}</ion-note>
+          }
+          @if (unverified() && pendingAddressMatches()) {
+            <ion-button
+              class="action"
+              fill="outline"
+              type="button"
+              expand="block"
+              (click)="resend()"
+              [disabled]="busy()"
+            >
+              Resend verification email
+            </ion-button>
+          }
+          @if (notice(); as text) {
+            <ion-note class="message" role="status">{{ text }}</ion-note>
+          }
+          <ion-button class="action" type="submit" expand="block" [disabled]="busy()">
+            @if (busy()) {
+              <ion-spinner name="crescent" aria-hidden="true" />
+            }
+            {{ busy() ? 'Please wait...' : 'Sign in' }}
+          </ion-button>
+        </form>
+        @if (google.available) {
+          <app-google-sign-in-button
+            [disabled]="busy()"
+            [loading]="googleBusy()"
+            (selected)="continueWithGoogle()"
+          />
+        }
+        <div class="account-actions">
+          <ion-button
+            class="secondary-action"
+            fill="clear"
+            expand="block"
+            [disabled]="busy()"
+            routerLink="/tabs/account/forgot-password"
+          >
+            Forgot password?
+          </ion-button>
+          <ion-button
+            class="secondary-action"
+            fill="outline"
+            expand="block"
+            [disabled]="busy()"
+            routerLink="/tabs/account/register"
+          >
+            Create an account
+          </ion-button>
+        </div>
+      </div>
+    </ion-content>

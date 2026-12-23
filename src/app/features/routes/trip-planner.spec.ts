@@ -8,7 +8,7 @@ import { APP_CONFIG } from '../../core/app-config';
 import { REQUIRES_AUTH } from '../../core/auth/auth-api.service';
 import { SessionService, SessionStatus } from '../../core/auth/session.service';
 import { LocationResult, LocationService } from '../map/location.service';
-import { TripPlannerComponent } from './trip-planner.component';
+import { TripPlannerComponent } from './trip-planner/trip-planner.component';
 import { DirectRouteCandidate, DirectRouteDiscovery, Place, PlaceSearchResult, TripPlannerService } from './trip-planner.service';
 
 const carbon: Place = { id:'osm:N:1', name:'Carbon Market', label:'Carbon Market, Cebu City', lat:10.293, lng:123.901 };

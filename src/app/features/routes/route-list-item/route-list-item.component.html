@@ -1,0 +1,10 @@
+
+    <ion-item button detail (click)="selected.emit(route())">
+      <app-route-badge slot="start" [code]="route().routeCode" [color]="route().routeColorHex" />
+      <ion-label>
+        <h2>{{ route().publicName }}</h2>
+        @if (endpoints(); as e) {
+          <p>{{ e }}</p>
+        }
+      </ion-label>
+    </ion-item>

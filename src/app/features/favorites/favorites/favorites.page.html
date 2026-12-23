@@ -1,0 +1,85 @@
+
+    <ion-header>
+      <ion-toolbar>
+        <ion-title>Favorites</ion-title>
+      </ion-toolbar>
+    </ion-header>
+    <ion-content>
+      <ion-refresher slot="fixed" (ionRefresh)="pullToRefresh($any($event.target))">
+        <ion-refresher-content />
+      </ion-refresher>
+      @if (!favorites.loaded()) {
+        <div class="loading" role="status" aria-label="Loading favorites">
+          <ion-skeleton-text [animated]="true" class="skeleton" />
+        </div>
+      } @else if (favorites.loadFailed()) {
+        <app-state-panel
+          icon="alert-circle-outline"
+          title="Couldn’t read favorites"
+          body="Your saved routes may still be on this device. Try again before adding or removing favorites."
+          actionLabel="Try again"
+          (action)="refresh()"
+        />
+      } @else if (favorites.favorites().length === 0) {
+        <app-state-panel
+          icon="star-outline"
+          title="No favorite routes yet"
+          body="Open a route and tap the star to save it here for quick access."
+        />
+      } @else {
+        <ion-list>
+          @for (favorite of favorites.favorites(); track favorite.routeId) {
+            @let item = resolved()[favorite.routeId] ?? { status: 'loading' };
+            <ion-item [button]="item.status === 'ready'" [detail]="false" (click)="open(favorite, item)">
+              @switch (item.status) {
+                @case ('loading') {
+                  <ion-label aria-busy="true">
+                    <ion-skeleton-text [animated]="true" class="skeleton-title" />
+                    <ion-skeleton-text [animated]="true" class="skeleton-line" />
+                  </ion-label>
+                }
+                @case ('ready') {
+                  @if (item.route; as route) {
+                    <app-route-badge slot="start" [code]="route.routeCode" [color]="route.routeColorHex" />
+                    <ion-label>
+                      <h2>{{ route.publicName }}</h2>
+                      <p>{{ endpoints(route, favorite.directionId) }}</p>
+                    </ion-label>
+                  }
+                }
+                @case ('missing') {
+                  <ion-label>
+                    <h2>Route no longer available</h2>
+                    <p>It may have been withdrawn or changed. You can remove it.</p>
+                  </ion-label>
+                }
+                @case ('error') {
+                  <ion-label>
+                    <h2>Couldn’t load this route</h2>
+                    <p>Check your connection.</p>
+                  </ion-label>
+                  <ion-button slot="end" fill="clear" (click)="retry(favorite.routeId, $event)">Retry</ion-button>
+                }
+              }
+              <ion-button
+                slot="end"
+                fill="clear"
+                color="medium"
+                aria-label="Remove from favorites"
+                (click)="remove(favorite.routeId, $event)"
+              >
+                <ion-icon slot="icon-only" name="trash-outline" aria-hidden="true" />
+              </ion-button>
+            </ion-item>
+          }
+        </ion-list>
+      }
+      @if (favorites.loaded() && !favorites.loadFailed()) {
+        <ion-note class="device-note">Favorites are saved on this device only. They aren’t synced to your account or other devices.</ion-note>
+      }
+      @if (storageError()) {
+        <ion-note class="device-note storage-error" role="alert">
+          Couldn’t update favorites on this device. Please try again.
+        </ion-note>
+      }
+    </ion-content>

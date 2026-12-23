@@ -1,0 +1,9 @@
+
+    <section class="state-panel" role="status">
+      <ion-icon [name]="icon()" aria-hidden="true" />
+      <h2>{{ title() }}</h2>
+      <p>{{ body() }}</p>
+      @if (actionLabel()) {
+        <ion-button (click)="action.emit()">{{ actionLabel() }}</ion-button>
+      }
+    </section>

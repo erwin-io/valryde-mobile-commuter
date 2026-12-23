@@ -1,0 +1,57 @@
+
+    <ion-header>
+      <ion-toolbar>
+        <ion-title>{{
+          kind() === 'verify-email' ? 'Verify email' : 'Confirm new email'
+        }}</ion-title>
+      </ion-toolbar>
+    </ion-header>
+    <ion-content>
+      <div class="account-layout">
+        @switch (state()) {
+          @case ('working') {
+            <div class="working" role="status">
+              <ion-spinner aria-hidden="true" />
+              <span>Checking your link…</span>
+            </div>
+          }
+          @case ('done') {
+            <app-state-panel
+              icon="checkmark-circle-outline"
+              [title]="kind() === 'verify-email' ? 'Email verified' : 'Email updated'"
+              [body]="
+                kind() === 'verify-email'
+                  ? 'Your account is ready. Sign in to continue.'
+                  : 'Your account now uses ' +
+                    (user()?.email ?? 'the new address') +
+                    '. Sign in again with your new email.'
+              "
+            />
+            <ion-button class="action" expand="block" [routerLink]="continueLink()"
+              >Continue</ion-button
+            >
+          }
+          @case ('failed') {
+            <app-state-panel
+              icon="alert-circle-outline"
+              title="This link didn’t work"
+              [body]="error() ?? ''"
+            />
+            <div class="account-actions">
+              @if (kind() === 'verify-email') {
+                <ion-button
+                  class="action"
+                  expand="block"
+                  routerLink="/tabs/account/resend-verification"
+                >
+                  Send a new verification email
+                </ion-button>
+              }
+              <ion-button class="action" expand="block" fill="outline" routerLink="/tabs/account"
+                >Go to account</ion-button
+              >
+            </div>
+          }
+        }
+      </div>
+    </ion-content>

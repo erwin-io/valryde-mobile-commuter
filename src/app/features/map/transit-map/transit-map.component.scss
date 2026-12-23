@@ -1,0 +1,24 @@
+
+    :host {
+      position: relative;
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .map-canvas {
+      position: absolute;
+      inset: 0;
+    }
+    :host ::ng-deep .maplibregl-ctrl-top-left { top: calc(var(--ion-safe-area-top, 0px) + 68px); max-width: calc(100% - 84px); }
+    :host ::ng-deep .maplibregl-ctrl-attrib.maplibregl-compact-show { box-sizing: border-box; max-width: calc(100vw - 100px); white-space: normal; overflow-wrap: anywhere; }
+    .map-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      background: var(--valryde-background);
+      color: var(--valryde-muted);
+    }

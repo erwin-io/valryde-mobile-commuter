@@ -1,0 +1,21 @@
+
+    <div #container class="map-canvas" role="region" aria-label="Transit map"></div>
+    @switch (state()) {
+      @case ('initializing') {
+        <div class="map-overlay" role="status">
+          <ion-spinner aria-hidden="true" />
+          <span>Loading map…</span>
+        </div>
+      }
+      @case ('style-error') {
+        <div class="map-overlay">
+          <app-state-panel
+            icon="cloud-offline-outline"
+            title="The map couldn’t load"
+            body="Check your connection and try again. The other tabs still work."
+            actionLabel="Retry"
+            (action)="retry()"
+          />
+        </div>
+      }
+    }

@@ -1,0 +1,102 @@
+
+    <ion-header>
+      <ion-toolbar>
+        <ion-title>Routes</ion-title>
+      </ion-toolbar>
+      <ion-toolbar>
+        <ion-segment [value]="mode()" (ionChange)="mode.set($any($event.detail.value))">
+          <ion-segment-button value="routes">
+            <ion-label>Find a route</ion-label>
+          </ion-segment-button>
+          <ion-segment-button value="trip">
+            <ion-label>Plan a trip</ion-label>
+          </ion-segment-button>
+        </ion-segment>
+      </ion-toolbar>
+      @if (mode() === 'routes') {
+        <ion-toolbar>
+          <ion-searchbar
+            [formControl]="search"
+            placeholder="Route code, name or terminal"
+            aria-label="Search jeepney routes"
+            [maxlength]="160"
+            [debounce]="0"
+            inputmode="search"
+          />
+        </ion-toolbar>
+      }
+    </ion-header>
+
+    <ion-content>
+      @if (mode() === 'trip') {
+        <app-trip-planner (browse)="mode.set('routes')" />
+      } @else {
+        <ion-refresher slot="fixed" (ionRefresh)="refresh($any($event.target))">
+          <ion-refresher-content />
+        </ion-refresher>
+
+        @switch (status()) {
+          @case ('loading') {
+            <ion-list aria-busy="true" aria-label="Loading routes">
+              @for (row of skeletonRows; track row) {
+                <ion-item>
+                  <ion-skeleton-text slot="start" [animated]="true" class="skeleton-badge" />
+                  <ion-label>
+                    <ion-skeleton-text [animated]="true" class="skeleton-title" />
+                    <ion-skeleton-text [animated]="true" class="skeleton-line" />
+                  </ion-label>
+                </ion-item>
+              }
+            </ion-list>
+          }
+          @case ('error') {
+            <app-state-panel
+              icon="cloud-offline-outline"
+              [title]="failureText().title"
+              [body]="failureText().body + supportSuffix()"
+              actionLabel="Try again"
+              (action)="load(true)"
+            />
+          }
+          @case ('ready') {
+            @if (routes().length === 0) {
+              @if (query()) {
+                <app-state-panel
+                  icon="search-outline"
+                  [title]="'No routes match “' + query() + '”'"
+                  body="Try a route code, a route name, or a terminal along the route."
+                />
+              } @else {
+                <app-state-panel
+                  icon="bus-outline"
+                  title="No routes published yet"
+                  body="Active jeepney routes appear here once VALRYDE publishes them."
+                />
+              }
+            } @else {
+              @if (offlineSavedAt(); as at) {
+                <p class="offline-note" role="status">
+                  You’re offline. Showing routes saved {{ savedLabel(at) }}; search needs a connection.
+                </p>
+              } @else {
+                <p class="result-count" aria-live="polite">{{ countLabel() }}</p>
+              }
+              <ion-list>
+                @for (route of routes(); track route.id) {
+                  <app-route-list-item [route]="route" (selected)="open($event)" />
+                }
+              </ion-list>
+              @if (loadMoreFailed()) {
+                <div class="load-more-error" role="status">
+                  <span>Couldn’t load more routes.</span>
+                  <ion-button fill="clear" (click)="loadMore()">Retry</ion-button>
+                </div>
+              }
+              <ion-infinite-scroll [disabled]="!hasMore() || loadMoreFailed()" (ionInfinite)="loadMore($any($event.target))">
+                <ion-infinite-scroll-content loadingText="Loading more routes…" />
+              </ion-infinite-scroll>
+            }
+          }
+        }
+      }
+    </ion-content>

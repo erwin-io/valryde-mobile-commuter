@@ -1,0 +1,125 @@
+
+    <section class="planner" aria-label="Direct jeepney trip planner">
+      <header class="intro">
+        <h1>Where are you going?</h1>
+        <p>Find a jeepney that passes near both your start and destination. Direct rides only.</p>
+      </header>
+
+      @if (session.status() === 'restoring') {
+        <div class="pending" role="status"><ion-spinner name="crescent" /> Restoring your account.</div>
+      } @else if (session.status() !== 'signed-in') {
+        <app-state-panel
+          icon="search-outline"
+          title="Sign in to search places"
+          body="Place search uses your VALRYDE account. You can still browse official routes without signing in."
+          actionLabel="Sign in"
+          (action)="signIn()"
+        />
+        <ion-button expand="block" fill="outline" (click)="browse.emit()">Browse routes instead</ion-button>
+      } @else {
+        <ion-list inset class="endpoint-list" lines="full">
+          <ion-item [button]="true" [detail]="true" (click)="chooseField('origin')" [attr.aria-pressed]="field() === 'origin'">
+            <ion-icon slot="start" name="radio-button-on-outline" color="primary" aria-hidden="true" />
+            <ion-label><p>From</p><h2>{{ origin()?.label ?? 'Choose starting point' }}</h2></ion-label>
+          </ion-item>
+          <ion-item [button]="true" [detail]="true" (click)="chooseField('destination')" [attr.aria-pressed]="field() === 'destination'">
+            <ion-icon slot="start" name="flag-outline" color="primary" aria-hidden="true" />
+            <ion-label><p>To</p><h2>{{ destination()?.label ?? 'Choose destination' }}</h2></ion-label>
+          </ion-item>
+        </ion-list>
+
+        @if (field(); as active) {
+          <div class="field-search">
+            @if (active === 'origin') {
+              <ion-button fill="outline" expand="block" (click)="useCurrentLocation()" [disabled]="locating()">
+                @if (locating()) { <ion-spinner slot="start" name="crescent" /> }
+                @else { <ion-icon slot="start" name="locate-outline" aria-hidden="true" /> }
+                {{ locating() ? 'Getting your location' : 'Use my current location' }}
+              </ion-button>
+              @if (locationError(); as message) {
+                <ion-note class="note" color="warning" role="status">{{ message }}</ion-note>
+              }
+            }
+            <ion-searchbar
+              [value]="query()"
+              [placeholder]="active === 'origin' ? 'Search a starting place' : 'Search a destination'"
+              [attr.aria-label]="active === 'origin' ? 'Search a starting place' : 'Search a destination'"
+              inputmode="search"
+              [debounce]="0"
+              (ionInput)="updateQuery($any($event.detail.value))"
+              (keyup.enter)="searchPlaces()"
+              showClearButton="always"
+            />
+            <ion-button fill="solid" expand="block" (click)="searchPlaces()" [disabled]="!canSearch()">
+              @if (searching()) { <ion-spinner slot="start" name="crescent" /> }
+              @else { <ion-icon slot="start" name="search-outline" aria-hidden="true" /> }
+              {{ searching() ? 'Searching places' : 'Search places' }}
+            </ion-button>
+            @if (searchError(); as message) {
+              <ion-note class="note" color="danger" role="alert">{{ message }}</ion-note>
+              <ion-button fill="clear" expand="block" (click)="browse.emit()">Browse routes instead</ion-button>
+            }
+            @if (searchFinished()) {
+              @if (places().length) {
+                <ion-list inset aria-label="Place results">
+                  <ion-list-header><ion-label>Choose a place</ion-label></ion-list-header>
+                  @for (place of places(); track place.id) {
+                    <ion-item [button]="true" [detail]="true" (click)="selectPlace(place)">
+                      <ion-icon slot="start" name="location-outline" color="medium" aria-hidden="true" />
+                      <ion-label><h2>{{ place.name }}</h2><p>{{ place.label }}</p></ion-label>
+                    </ion-item>
+                  }
+                </ion-list>
+              } @else {
+                <app-state-panel
+                  icon="search-outline"
+                  title="No matching places"
+                  body="Try a different name or a nearby landmark in the Philippines."
+                />
+              }
+            }
+          </div>
+        }
+
+        @if (attribution(); as source) {
+          <ion-note class="note attribution">{{ source }}</ion-note>
+        }
+        <div class="discover-action">
+          <ion-note class="note">When you find routes, VALRYDE uses your chosen start and destination to match official route directions.</ion-note>
+          <ion-button expand="block" (click)="findRoutes()" [disabled]="!canDiscover()">
+            @if (discovering()) { <ion-spinner slot="start" name="crescent" /> }
+            {{ discovering() ? 'Finding direct rides' : 'Find direct rides' }}
+          </ion-button>
+        </div>
+        @if (discoveryError(); as message) {
+          <ion-note class="note" color="danger" role="alert">{{ message }}</ion-note>
+          <ion-button fill="clear" expand="block" (click)="browse.emit()">Browse routes instead</ion-button>
+        }
+        @if (discoveryFinished()) {
+          @if (candidates().length) {
+            <ion-list inset aria-label="Direct ride results">
+              <ion-list-header><ion-label>Direct jeepney rides</ion-label></ion-list-header>
+              @for (candidate of candidates(); track candidate.direction.id) {
+                <ion-item [button]="true" [detail]="true" (click)="open(candidate)">
+                  <app-route-badge slot="start" [code]="candidate.route.routeCode" [color]="candidate.route.routeColorHex" />
+                  <ion-label>
+                    <h2>{{ candidate.route.publicName }}</h2>
+                    <p>{{ candidate.direction.originName }} → {{ candidate.direction.destinationName }}</p>
+                    <p>{{ distance(candidate.originDistanceM) }} from start · {{ distance(candidate.destinationDistanceM) }} from destination</p>
+                  </ion-label>
+                </ion-item>
+              }
+            </ion-list>
+            <ion-note class="note">Distances are approximate distances to the route, not walking directions or arrival times.</ion-note>
+          } @else {
+            <app-state-panel
+              icon="search-outline"
+              title="No direct route found"
+              body="No official jeepney direction passes within 500 m of both places in travel order. Try nearby landmarks or browse routes."
+              actionLabel="Browse routes"
+              (action)="browse.emit()"
+            />
+          }
+        }
+      }
+    </section>

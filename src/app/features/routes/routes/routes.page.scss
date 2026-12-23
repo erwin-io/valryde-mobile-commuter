@@ -1,0 +1,31 @@
+
+    .skeleton-badge {
+      width: 44px;
+      height: 28px;
+    }
+    .skeleton-title {
+      width: 60%;
+      height: 16px;
+    }
+    .skeleton-line {
+      width: 80%;
+      height: 14px;
+    }
+    .offline-note {
+      margin: 12px 16px 0;
+      font-size: 14px;
+      color: var(--valryde-warning);
+    }
+    .result-count {
+      margin: 12px 16px 0;
+      font-size: 14px;
+      color: var(--valryde-muted);
+    }
+    .load-more-error {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 8px 16px;
+      color: var(--valryde-muted);
+    }
