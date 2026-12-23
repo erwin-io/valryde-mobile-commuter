@@ -1,7 +1,7 @@
 import { AppConfig } from '../app/core/app-config';
 
 export const environment: AppConfig = {
-  // Relative path works behind the ng serve proxy (proxy.conf.json); native builds need an absolute API origin.
+  // Development uses the same-origin Angular dev-server proxy (proxy.conf.mjs).
   verifiedNativeEmailLinks: false,
   googleSignIn: { webClientId: '', iosClientId: '' },
   apiBaseUrl: '/api',

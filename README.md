@@ -11,7 +11,7 @@ The consumer-facing Valryde mobile application repository, owned by Agent C for 
 - **Live tracking (#29-36):** route-scoped REST and adaptive WebSocket updates, current vehicle count, public plate/color where provided, heading, and timestamps. Stale/out-of-scope entries are removed; no guessed GPS data.
 - **Destination search (#37):** native Ionic direct-trip flow consumes the existing provider-neutral Fastify contracts; hosted place-search provider remains disabled pending the cost-efficient architecture decision.
 
-To use real data locally, run `valryde-api` on `127.0.0.1:3000`; `npm start` proxies `/api` to it (`proxy.conf.json`).
+To use real data locally, run `valryde-api` on `127.0.0.1:3000`; `npm start` proxies `/api` to it (`proxy.conf.mjs`).
 
 ## Developer setup
 
@@ -26,7 +26,7 @@ npm test
 npm run build        # dist/valryde-mobile-commuter/browser (Capacitor webDir)
 ```
 
-Map style, default center and zoom live in `src/environments/environment.ts`.
+Map style, default center, zoom, API endpoint and feature flags live in the separate `src/environments/environment.ts` (development) and `src/environments/environment.prod.ts` (production). Angular selects the latter via `fileReplacements` on production builds. Do not place secrets in either environment.
 
 ## Android development
 
@@ -62,11 +62,33 @@ Capacitor 8 requires Node 22+, Android Studio 2025.2.1 or newer, and an Android 
 
 The canonical backend (`valryde-api`) and infrastructure (`valryde-infra`) repositories are read-only references for Agent C. Do not invent or locally duplicate unapproved shared API, DTO, realtime, or geospatial contracts.
 
-### Native production connectivity
+### Build-time environments and connectivity
 
-Optimized Capacitor builds use the hosted VALRYDE API and the separate trusted
-WebSocket gateway. Browser builds and local development keep the existing
-relative /api configuration. The API CORS and gateway WebSocket Origin
+Production builds use the hosted VALRYDE API and the separate trusted
+WebSocket gateway; development builds (including `npm start`) use relative
+`/api` via the local Angular proxy. WebSocket stays off in development by
+default, with REST fallback. The environment depends on the Angular build
+configuration, not whether Capacitor is detected at runtime.
+
+To review hosted API data locally without changing CORS, keep the development
+build and set an explicit dev-server upstream:
+
+```powershell
+$env:VALRYDE_API_URL = "https://valryde-api.vercel.app"
+npm start
+# in a new shell, or clear the override after stopping the server:
+Remove-Item Env:VALRYDE_API_URL -ErrorAction SilentlyContinue
+```
+
+Use `npm run build -- --configuration development` for a local development
+bundle; use `npm run build -- --configuration production` (the default)
+before `npx cap sync android` for the native hosted build. A standalone
+development bundle needs its same-origin proxy; do not sync it as a native
+APK expecting hosted connectivity. A production bundle is not a deployable
+mobile website and its browser origin is not allowlisted. Do not broaden
+CORS to make a production browser bundle work.
+
+The API CORS and gateway WebSocket Origin
 allowlists must include the actual native WebView origins: https://localhost
 (Android with the HTTPS scheme) and capacitor://localhost (default iOS).
 The only trusted cross-origin socket is the configured Vercel gateway; scoped

@@ -10,7 +10,7 @@
     "test": "npm run test:structure && ng test --watch=false",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.spec.json --noEmit",
-    "test:structure": "node --test scripts/component-structure.test.mjs"
+    "test:structure": "node --test scripts/component-structure.test.mjs scripts/environment-config.test.mjs"
   },
   "dependencies": {
     "@angular/common": "21.2.25",

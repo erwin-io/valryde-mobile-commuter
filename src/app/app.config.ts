@@ -1,12 +1,10 @@
 import {
   ApplicationConfig,
   inject,
-  isDevMode,
   provideAppInitializer,
   provideBrowserGlobalErrorListeners,
   provideZoneChangeDetection,
 } from '@angular/core';
-import { Capacitor } from '@capacitor/core';
 import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/http';
 import { RouteReuseStrategy, provideRouter, withComponentInputBinding } from '@angular/router';
 import { IonicRouteStrategy } from '@ionic/angular/ionic-route-strategy';
@@ -28,16 +26,6 @@ export const appConfig: ApplicationConfig = {
     provideHttpClient(withFetch(), withInterceptors([authInterceptor])),
     // Restore a stored session in the background; the map never waits for it.
     provideAppInitializer(() => void inject(SessionService).restore()),
-    {
-      provide: APP_CONFIG,
-      useFactory: () => !isDevMode() && Capacitor.isNativePlatform()
-        ? {
-            ...environment,
-            apiBaseUrl: 'https://valryde-api.vercel.app/api',
-            trackingPreviewWsEndpoint: 'wss://valryde-services-valryde-websocket.vercel.app/api/ws',
-            trackingPreviewWsTrustedOrigin: 'wss://valryde-services-valryde-websocket.vercel.app',
-          }
-        : environment,
-    },
+    { provide: APP_CONFIG, useValue: environment },
   ],
 };

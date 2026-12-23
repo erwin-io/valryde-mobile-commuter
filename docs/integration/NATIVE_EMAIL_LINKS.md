@@ -30,7 +30,7 @@ Once the signing identity and association are confirmed, uncomment the prepared 
 </intent-filter>
 ```
 
-Then set environment.verifiedNativeEmailLinks=true; npm run build; npx cap sync android; build a correctly signed native APK. Install it on an approved test device and verify `adb shell pm get-app-links com.valryde.commuter` reports verified for the API host. Verify each cold/warm link and invalid/missing/expired token, duplicate/reopen, signout/sign-in race and absence of token persistence. Do not enable in a release before this gate passes. Native App Link association is not verified by software mocks.
+Then set verifiedNativeEmailLinks=true in src/environments/environment.prod.ts; npm run build; npx cap sync android; build a correctly signed native APK. Install it on an approved test device and verify `adb shell pm get-app-links com.valryde.commuter` reports verified for the API host. Verify each cold/warm link and invalid/missing/expired token, duplicate/reopen, signout/sign-in race and absence of token persistence. Do not enable in a release before this gate passes. Native App Link association is not verified by software mocks.
 
 ## iOS later
 
