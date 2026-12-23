@@ -6,7 +6,7 @@
   },
   "newProjectRoot": "projects",
   "projects": {
-    "valryde-mobile-commuter": {
+    "app": {
       "projectType": "application",
       "schematics": {
         "@schematics/angular:component": {
@@ -39,7 +39,8 @@
             ],
             "polyfills": [
               "zone.js"
-            ]
+            ],
+            "outputPath": "dist/valryde-mobile-commuter"
           },
           "configurations": {
             "production": {
@@ -75,10 +76,10 @@
           "builder": "@angular/build:dev-server",
           "configurations": {
             "production": {
-              "buildTarget": "valryde-mobile-commuter:build:production"
+              "buildTarget": "app:build:production"
             },
             "development": {
-              "buildTarget": "valryde-mobile-commuter:build:development"
+              "buildTarget": "app:build:development"
             }
           },
           "defaultConfiguration": "development",

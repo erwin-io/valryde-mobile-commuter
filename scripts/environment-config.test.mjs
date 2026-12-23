@@ -4,14 +4,18 @@ import test from 'node:test';
 
 test('Angular selects production environment by file replacement, never runtime platform', () => {
   const config = JSON.parse(fs.readFileSync(new URL('../angular.json', import.meta.url), 'utf8'));
-  const { build, serve } = config.projects['valryde-mobile-commuter'].architect;
+  const { build, serve } = config.projects.app.architect;
   assert.deepEqual(build.configurations.production.fileReplacements, [
     { replace: 'src/environments/environment.ts', with: 'src/environments/environment.prod.ts' },
   ]);
   assert.equal(build.configurations.development.fileReplacements, undefined);
   assert.equal(build.defaultConfiguration, 'production');
+  assert.equal(build.options.outputPath, 'dist/valryde-mobile-commuter');
+  const ionic = JSON.parse(fs.readFileSync(new URL('../ionic.config.json', import.meta.url), 'utf8'));
+  assert.equal(ionic.type, 'angular-standalone');
+  assert.deepEqual(ionic.integrations, { capacitor: {} });
   assert.equal(serve.defaultConfiguration, 'development');
-  assert.equal(serve.configurations.development.buildTarget, 'valryde-mobile-commuter:build:development');
+  assert.equal(serve.configurations.development.buildTarget, 'app:build:development');
   assert.equal(serve.options.proxyConfig, 'proxy.conf.mjs');
   const source = fs.readFileSync(new URL('../src/app/app.config.ts', import.meta.url), 'utf8');
   assert.match(source, /provide:\s*APP_CONFIG,\s*useValue:\s*environment/);
