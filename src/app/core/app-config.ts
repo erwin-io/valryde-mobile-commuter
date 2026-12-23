@@ -6,6 +6,7 @@ export interface AppConfig {
   /** Explicit WSS endpoint for a trusted hosted gateway. */
   trackingPreviewWsEndpoint?: string;
   trackingPreviewWsTrustedOrigin?: string;
+  googleSignIn?: { webClientId: string; iosClientId?: string };
   mapStyleUrl: string;
   /** WGS84 [longitude, latitude]. */
   defaultCenter: [number, number];

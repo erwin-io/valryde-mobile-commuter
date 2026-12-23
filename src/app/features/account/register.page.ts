@@ -1,6 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { IonBackButton } from '@ionic/angular/ion-back-button';
 import { IonButton } from '@ionic/angular/ion-button';
 import { IonButtons } from '@ionic/angular/ion-buttons';
@@ -13,6 +13,9 @@ import { IonSpinner } from '@ionic/angular/ion-spinner';
 import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { firstValueFrom } from 'rxjs';
+import { SessionService } from '../../core/auth/session.service';
+import { GOOGLE_SIGN_IN, googleSignInError } from '../../core/auth/google-sign-in';
+import { GoogleSignInButton } from './google-sign-in-button';
 import { AuthApiService } from '../../core/auth/auth-api.service';
 import { authErrorMessage } from '../../core/auth/auth-errors';
 import { StatePanelComponent } from '../../shared/state-panel.component';
@@ -42,6 +45,7 @@ import {
     IonButton,
     IonNote,
     IonSpinner,
+    GoogleSignInButton,
     StatePanelComponent,
   ],
   template: `
@@ -168,6 +172,13 @@ import {
               {{ busy() ? 'Creating account...' : 'Create account' }}
             </ion-button>
           </form>
+          @if (google.available) {
+            <app-google-sign-in-button
+              [disabled]="busy()"
+              [loading]="googleBusy()"
+              (selected)="continueWithGoogle()"
+            />
+          }
           <div class="account-actions">
             <ion-button
               class="secondary-action"
@@ -188,6 +199,8 @@ import {
   styleUrl: './account-layout.scss',
 })
 export class RegisterPage {
+  private readonly router = inject(Router);
+  private readonly session = inject(SessionService);
   private readonly api = inject(AuthApiService);
 
   readonly form = new FormGroup(
@@ -201,10 +214,31 @@ export class RegisterPage {
   );
   protected readonly emailError = EMAIL_ERROR;
   protected readonly passwordError = PASSWORD_ERROR;
+  protected readonly google = inject(GOOGLE_SIGN_IN);
+  readonly googleBusy = signal(false);
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
   readonly sentTo = signal<string | null>(null);
+
+  async continueWithGoogle(): Promise<void> {
+    if (!this.google.available || this.busy()) return;
+    this.busy.set(true);
+    this.googleBusy.set(true);
+    this.error.set(null);
+    this.notice.set(null);
+    try {
+      if (await this.session.signInWithGoogle(() => this.google.requestIdToken())) {
+        this.form.reset();
+        await this.router.navigate(['/tabs/account'], { replaceUrl: true });
+      }
+    } catch (error) {
+      this.error.set(googleSignInError(error));
+    } finally {
+      this.googleBusy.set(false);
+      this.busy.set(false);
+    }
+  }
 
   async submit(): Promise<void> {
     if (this.form.invalid || this.busy() || this.sentTo()) {

@@ -30,6 +30,7 @@ export class SessionService {
   private accessToken: string | null = null;
   private accessExpiresAt = 0;
   private rotation?: Promise<void>;
+  private googleInFlight = false;
   private generation = 0;
   private storage: Promise<unknown> = Promise.resolve();
 
@@ -55,13 +56,28 @@ export class SessionService {
       await this.refresh();
     } catch {
       // A dead token already signed us out; otherwise (offline, server down) keep it and let the user retry.
-      if (generation === this.generation && this.status() !== 'signed-out') this.status.set('restore-failed');
+      if (generation === this.generation && this.status() !== 'signed-out')
+        this.status.set('restore-failed');
     }
   }
 
   async signIn(email: string, password: string): Promise<void> {
     const generation = this.generation;
     await this.apply(await firstValueFrom(this.api.login(email, password)), generation);
+  }
+
+  async signInWithGoogle(requestIdToken: () => Promise<string | null>): Promise<boolean> {
+    if (this.googleInFlight) return false;
+    this.googleInFlight = true;
+    const generation = this.generation;
+    try {
+      const idToken = await requestIdToken();
+      if (idToken === null || generation !== this.generation) return false;
+      await this.apply(await firstValueFrom(this.api.googleLogin(idToken)), generation);
+      return generation === this.generation && this.status() === 'signed-in';
+    } finally {
+      this.googleInFlight = false;
+    }
   }
 
   /**
@@ -80,7 +96,8 @@ export class SessionService {
 
   /** A usable access token for a protected call, refreshing first when it is (nearly) expired. */
   async validAccessToken(): Promise<string | null> {
-    if (this.accessToken && Date.now() < this.accessExpiresAt - EXPIRY_MARGIN_MS) return this.accessToken;
+    if (this.accessToken && Date.now() < this.accessExpiresAt - EXPIRY_MARGIN_MS)
+      return this.accessToken;
     if (this.status() !== 'signed-in') return null;
     await this.refresh();
     return this.accessToken;

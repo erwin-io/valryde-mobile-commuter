@@ -5,6 +5,12 @@ const config: CapacitorConfig = {
   appId: 'com.valryde.commuter',
   appName: 'VALRYDE',
   webDir: 'dist/valryde-mobile-commuter/browser',
+  plugins: {
+    SocialLogin: {
+      providers: { google: true, facebook: false, apple: false, twitter: false },
+      logLevel: 0,
+    },
+  },
   server: {
     hostname: 'localhost',
     androidScheme: 'https',

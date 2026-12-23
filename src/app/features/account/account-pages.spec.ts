@@ -4,6 +4,7 @@ import { Type, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
+import { GOOGLE_SIGN_IN } from '../../core/auth/google-sign-in';
 import { AuthApiService } from '../../core/auth/auth-api.service';
 import { testUser } from '../../core/auth/auth.test-helpers';
 import { SessionService, SessionStatus } from '../../core/auth/session.service';
@@ -33,18 +34,21 @@ describe('Account pages', () => {
     endedByServer: ReturnType<typeof signal<boolean>>;
     user: ReturnType<typeof signal<typeof testUser | null>>;
     signIn: ReturnType<typeof vi.fn>;
+    signInWithGoogle: ReturnType<typeof vi.fn>;
     signOut: ReturnType<typeof vi.fn>;
     restore: ReturnType<typeof vi.fn>;
     setUser: ReturnType<typeof vi.fn>;
     clearLocal: ReturnType<typeof vi.fn>;
   };
 
+  let google: { available: boolean; requestIdToken: ReturnType<typeof vi.fn> };
   function render<T>(component: Type<T>, inputs: Record<string, unknown> = {}, url?: string) {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
         { provide: AuthApiService, useValue: api },
         { provide: SessionService, useValue: session },
+        { provide: GOOGLE_SIGN_IN, useValue: google },
       ],
     });
     const location = TestBed.inject(Location);
@@ -71,11 +75,13 @@ describe('Account pages', () => {
       changePassword: vi.fn(),
       updateProfile: vi.fn(),
     };
+    google = { available: false, requestIdToken: vi.fn() };
     session = {
       status: signal<SessionStatus>('signed-out'),
       endedByServer: signal(false),
       user: signal<typeof testUser | null>(null),
       signIn: vi.fn(),
+      signInWithGoogle: vi.fn(),
       signOut: vi.fn(async () => undefined),
       restore: vi.fn(),
       setUser: vi.fn(),
@@ -84,6 +90,34 @@ describe('Account pages', () => {
   });
 
   describe('SignInPage', () => {
+    it('hides unconfigured Google and never invokes its session', async () => {
+      const { page, fixture } = render(SignInPage);
+      await settle(fixture);
+      expect(fixture.nativeElement.querySelector('app-google-sign-in-button')).toBeNull();
+      await page.continueWithGoogle();
+      expect(session.signInWithGoogle).not.toHaveBeenCalled();
+    });
+    it('shows configured Google and navigates only on success', async () => {
+      google.available = true;
+      session.signInWithGoogle.mockResolvedValue(true);
+      const { page, fixture } = render(SignInPage);
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      await settle(fixture);
+      expect(
+        fixture.nativeElement.querySelector('app-google-sign-in-button ion-button.google-action'),
+      ).not.toBeNull();
+      await page.continueWithGoogle();
+      expect(navigate).toHaveBeenCalledWith(['/tabs/account'], { replaceUrl: true });
+    });
+    it('cancellation stays on sign-in with no error', async () => {
+      google.available = true;
+      session.signInWithGoogle.mockResolvedValue(false);
+      const { page } = render(SignInPage);
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      await page.continueWithGoogle();
+      expect(navigate).not.toHaveBeenCalled();
+      expect(page.error()).toBeNull();
+    });
     it('does not call the API while the form is invalid', async () => {
       const { page } = render(SignInPage);
       for (const fields of [

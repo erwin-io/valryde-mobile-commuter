@@ -40,14 +40,15 @@ export class AuthApiService {
   private readonly authed = { context: new HttpContext().set(REQUIRES_AUTH, true) };
 
   register(body: { email: string; password: string; displayName: string }): Observable<AuthUser> {
-    return this.bounded(this.http.post<{ user: AuthUser }>(`${this.base}/register`, { ...body, role: 'COMMUTER' }))
-      .pipe(map((r) => r.user));
+    return this.bounded(
+      this.http.post<{ user: AuthUser }>(`${this.base}/register`, { ...body, role: 'COMMUTER' }),
+    ).pipe(map((r) => r.user));
   }
 
   verifyEmail(token: string): Observable<AuthUser> {
-    return this.bounded(this.http.post<{ user: AuthUser }>(`${this.base}/verify-email`, { token })).pipe(
-      map((r) => r.user),
-    );
+    return this.bounded(
+      this.http.post<{ user: AuthUser }>(`${this.base}/verify-email`, { token }),
+    ).pipe(map((r) => r.user));
   }
 
   resendVerification(email: string): Observable<unknown> {
@@ -56,6 +57,12 @@ export class AuthApiService {
 
   login(email: string, password: string): Observable<TokenBundle> {
     return this.bounded(this.http.post<TokenBundle>(`${this.base}/login`, { email, password }));
+  }
+
+  googleLogin(idToken: string): Observable<TokenBundle> {
+    return this.bounded(
+      this.http.post<TokenBundle>(`${this.base}/google`, { idToken, role: 'COMMUTER' }),
+    );
   }
 
   /** Rotates: the submitted refresh token is revoked server-side. */
@@ -76,8 +83,9 @@ export class AuthApiService {
   }
 
   confirmEmailChange(token: string): Observable<AuthUser> {
-    return this.bounded(this.http.post<{ user: AuthUser }>(`${this.base}/confirm-email-change`, { token }))
-      .pipe(map((r) => r.user));
+    return this.bounded(
+      this.http.post<{ user: AuthUser }>(`${this.base}/confirm-email-change`, { token }),
+    ).pipe(map((r) => r.user));
   }
 
   me(): Observable<AuthUser> {
@@ -87,14 +95,19 @@ export class AuthApiService {
   }
 
   updateProfile(displayName: string): Observable<AuthUser> {
-    return this.bounded(this.http.patch<{ user: AuthUser }>(`${this.base}/me`, { displayName }, this.authed))
-      .pipe(map((r) => r.user));
+    return this.bounded(
+      this.http.patch<{ user: AuthUser }>(`${this.base}/me`, { displayName }, this.authed),
+    ).pipe(map((r) => r.user));
   }
 
   /** Bumps the credential version: every existing session must sign in again. */
   changePassword(currentPassword: string, newPassword: string): Observable<unknown> {
     return this.bounded(
-      this.http.post(`${this.base}/me/change-password`, { currentPassword, newPassword }, this.authed),
+      this.http.post(
+        `${this.base}/me/change-password`,
+        { currentPassword, newPassword },
+        this.authed,
+      ),
     );
   }
 

@@ -22,6 +22,7 @@
     "@capacitor/core": "8.5.3",
     "@capacitor/geolocation": "8.2.4",
     "@capacitor/preferences": "8.0.1",
+    "@capgo/capacitor-social-login": "8.7.13",
     "@ionic/angular": "9.0.8",
     "capacitor-secure-storage-plugin": "0.13.0",
     "ionicons": "8.1.0",

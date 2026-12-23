@@ -39,6 +39,16 @@ describe('AuthApiService', () => {
     await result;
   });
 
+  it('exchanges the Google token in the request body for a commuter session', async () => {
+    const result = firstValueFrom(api.googleLogin('fixture-id-token'));
+    const request = backend.expectOne('/api/auth/google');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ idToken: 'fixture-id-token', role: 'COMMUTER' });
+    expect(request.request.params.keys()).toEqual([]);
+    request.flush({});
+    await result;
+  });
+
   it('times out an authentication request on a half-open connection', async () => {
     vi.useFakeTimers();
     const result = firstValueFrom(api.forgotPassword('rider@example.test'));

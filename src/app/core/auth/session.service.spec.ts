@@ -3,7 +3,11 @@ import { TestBed } from '@angular/core/testing';
 import { Subject, of, throwError } from 'rxjs';
 import { AuthApiService, TokenBundle } from './auth-api.service';
 import { bundle, testUser } from './auth.test-helpers';
-import { REFRESH_TOKEN_STORE, RefreshTokenStore, memoryRefreshTokenStore } from './refresh-token-store';
+import {
+  REFRESH_TOKEN_STORE,
+  RefreshTokenStore,
+  memoryRefreshTokenStore,
+} from './refresh-token-store';
 import { SessionService } from './session.service';
 
 function deferred<T = void>() {
@@ -16,10 +20,13 @@ function deferred<T = void>() {
 const flush = () => new Promise((resolve) => setTimeout(resolve));
 
 const revoked = () =>
-  new HttpErrorResponse({ status: 401, error: { error: { code: 'SESSION_REVOKED', requestId: 'r' } } });
+  new HttpErrorResponse({
+    status: 401,
+    error: { error: { code: 'SESSION_REVOKED', requestId: 'r' } },
+  });
 
 describe('SessionService', () => {
-  const api = { login: vi.fn(), refresh: vi.fn(), logout: vi.fn() };
+  const api = { login: vi.fn(), googleLogin: vi.fn(), refresh: vi.fn(), logout: vi.fn() };
   let store: ReturnType<typeof memoryRefreshTokenStore>;
   let session: SessionService;
 
@@ -44,6 +51,38 @@ describe('SessionService', () => {
     expect(await session.validAccessToken()).toBe('access-1');
   });
 
+  it('exchanges and stores a VALRYDE session for Google sign-in', async () => {
+    api.googleLogin.mockReturnValue(of(bundle(1)));
+    expect(await session.signInWithGoogle(async () => 'fixture-token')).toBe(true);
+    expect(api.googleLogin).toHaveBeenCalledWith('fixture-token');
+    expect(await store.read()).toBe('refresh-1');
+  });
+  it('does not exchange a cancelled chooser', async () => {
+    expect(await session.signInWithGoogle(async () => null)).toBe(false);
+    expect(api.googleLogin).not.toHaveBeenCalled();
+  });
+  it('ignores a chooser resolving after signout and prevents duplicate chooser requests', async () => {
+    const chooser = deferred<string>();
+    const pending = session.signInWithGoogle(() => chooser.promise);
+    expect(await session.signInWithGoogle(async () => 'duplicate')).toBe(false);
+    await session.signOut();
+    chooser.resolve('late-token');
+    expect(await pending).toBe(false);
+    expect(api.googleLogin).not.toHaveBeenCalled();
+    expect(await store.read()).toBeNull();
+  });
+  it('revokes a Google exchange resolving after signout', async () => {
+    const later = new Subject<TokenBundle>();
+    api.googleLogin.mockReturnValue(later);
+    api.logout.mockReturnValue(of(null));
+    const pending = session.signInWithGoogle(async () => 'token');
+    await flush();
+    await session.signOut();
+    later.next(bundle(1));
+    expect(await pending).toBe(false);
+    expect(api.logout).toHaveBeenCalledWith('refresh-1');
+    expect(await store.read()).toBeNull();
+  });
   it('restores a stored session by rotating the refresh token', async () => {
     await store.write('refresh-0');
     api.refresh.mockReturnValue(of(bundle(1)));
@@ -135,7 +174,9 @@ describe('SessionService', () => {
     api.login.mockReturnValue(of(bundle(1)));
     api.logout.mockReturnValue(of(null));
 
-    await expect(session.signIn('rider@example.test', 'correct horse battery')).rejects.toThrow('keystore full');
+    await expect(session.signIn('rider@example.test', 'correct horse battery')).rejects.toThrow(
+      'keystore full',
+    );
 
     expect(session.status()).toBe('signed-out');
     expect(session.user()).toBeNull();
@@ -327,7 +368,9 @@ describe('SessionService', () => {
       await expect(session.refresh()).rejects.toMatchObject({ status: 503 });
       // Rate limits are 429 RATE_LIMITED since valryde-api 34cc664 (defect D1 fix); still recoverable.
       api.refresh.mockReturnValueOnce(
-        throwError(() => new HttpErrorResponse({ status: 429, error: { error: { code: 'RATE_LIMITED' } } })),
+        throwError(
+          () => new HttpErrorResponse({ status: 429, error: { error: { code: 'RATE_LIMITED' } } }),
+        ),
       );
       await expect(session.refresh()).rejects.toMatchObject({ status: 429 });
       expect(session.status()).toBe('signed-in');
