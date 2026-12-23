@@ -66,3 +66,27 @@ Admin-defined route colors are content, not interface tokens. Route badges pair 
 - Route details use an Ionic sheet with clear collapsed and expanded breakpoints.
 - Attribution remains visible and unobstructed.
 - A text/list equivalent exposes selected route and future vehicle information to assistive technology.
+
+## Design-reference and native component review (2026-12-23)
+
+Review public mobile UX references before creating or redesigning a screen. Use
+the patterns, not the original designer's assets, brand or implementation:
+
+- [Transit, simplified — Sandra Shinto](https://dribbble.com/shots/27676327-Transit-simplified): map-first orientation, destination search, concise route cards, useful empty states.
+- [Public Transit Mobile App Design — Wincasoft](https://dribbble.com/shots/27644257-Public-Transit-Mobile-App-Design): visible live-tracking and route-search tasks.
+- [Figma mobile UI kit](https://www.figma.com/templates/mobile-ui-kit/): native hierarchy and reusable visual components; no copied brand assets.
+
+Implementation remains Ionic Angular with platform mode (MD on Android, iOS on
+Apple devices), not a web dashboard squeezed into a phone. Prefer official
+[Ionic tabs](https://ionicframework.com/docs/api/tabs), [searchbars](https://ionicframework.com/docs/api/searchbar),
+[items](https://ionicframework.com/docs/api/item), [modal sheets](https://ionicframework.com/docs/api/modal),
+buttons, input, skeleton, spinner, alert and toast. Use MapLibre for the map
+and [Capacitor v8 Geolocation](https://capacitorjs.com/docs/v8/apis/geolocation)
+for native device access. Do not introduce a second general UI library.
+
+Every new/changed screen must receive a visual review in the real running app,
+not just a component snapshot: 320x568, 390x844 and 430x932; test text wrapping,
+touch targets, keyboard focus, safe areas, overlay back/dismiss, and scroll
+only where content exceeds available height. Check loading, empty, error,
+offline and permission-denied states; avoid decorative controls or fake data.
+Separate automated browser acceptance from physical Android/iOS acceptance (#72).

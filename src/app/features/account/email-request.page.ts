@@ -6,9 +6,8 @@ import { IonButtons } from '@ionic/angular/ion-buttons';
 import { IonContent } from '@ionic/angular/ion-content';
 import { IonHeader } from '@ionic/angular/ion-header';
 import { IonInput } from '@ionic/angular/ion-input';
-import { IonItem } from '@ionic/angular/ion-item';
-import { IonList } from '@ionic/angular/ion-list';
 import { IonNote } from '@ionic/angular/ion-note';
+import { IonSpinner } from '@ionic/angular/ion-spinner';
 import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { firstValueFrom } from 'rxjs';
@@ -19,7 +18,10 @@ import { EMAIL_ERROR, emailValidators, trimmed } from './auth-form';
 
 export type EmailRequestKind = 'forgot-password' | 'change-email' | 'resend-verification';
 
-const COPY: Record<EmailRequestKind, { title: string; intro: string; label: string; action: string; done: string }> = {
+const COPY: Record<
+  EmailRequestKind,
+  { title: string; intro: string; label: string; action: string; done: string }
+> = {
   'forgot-password': {
     title: 'Reset password',
     intro: 'Enter your account email and we’ll send you a link to choose a new password.',
@@ -38,7 +40,8 @@ const COPY: Record<EmailRequestKind, { title: string; intro: string; label: stri
   },
   'change-email': {
     title: 'Change email',
-    intro: 'We’ll send a confirmation link to the new address. Your email changes only after you open it.',
+    intro:
+      'We’ll send a confirmation link to the new address. Your email changes only after you open it.',
     label: 'New email',
     action: 'Send confirmation link',
     done: 'Check the new inbox and open the confirmation link to finish changing your email.',
@@ -56,11 +59,10 @@ const COPY: Record<EmailRequestKind, { title: string; intro: string; label: stri
     IonBackButton,
     IonTitle,
     IonContent,
-    IonList,
-    IonItem,
     IonInput,
     IonButton,
     IonNote,
+    IonSpinner,
     StatePanelComponent,
   ],
   template: `
@@ -71,48 +73,52 @@ const COPY: Record<EmailRequestKind, { title: string; intro: string; label: stri
       </ion-toolbar>
     </ion-header>
     <ion-content>
-      @if (sent()) {
-        <app-state-panel icon="mail-outline" title="Check your email" [body]="copy().done" />
-      } @else {
-        <p class="intro">{{ copy().intro }}</p>
-        <form [formGroup]="form" (ngSubmit)="submit()">
-          <ion-list inset>
-            <ion-item>
-              <ion-input
-                formControlName="email"
-                type="email"
-                [label]="copy().label"
-                labelPlacement="stacked"
-                autocomplete="email"
-                inputmode="email"
-                [errorText]="emailError"
-              />
-            </ion-item>
-          </ion-list>
-          @if (error(); as message) {
-            <ion-note class="message" color="danger" role="alert">{{ message }}</ion-note>
-          }
-          <ion-button class="action" type="submit" expand="block" [disabled]="busy()">
-            {{ copy().action }}
-          </ion-button>
-        </form>
-      }
+      <div class="account-layout">
+        @if (sent()) {
+          <app-state-panel icon="mail-outline" title="Check your email" [body]="copy().done" />
+        } @else {
+          <div class="account-intro">
+            <h1>{{ copy().title }}</h1>
+            <p>{{ copy().intro }}</p>
+          </div>
+          <form
+            class="account-form"
+            [attr.aria-busy]="busy()"
+            [formGroup]="form"
+            (ngSubmit)="submit()"
+          >
+            <ion-input
+              fill="outline"
+              mode="md"
+              [readonly]="busy()"
+              formControlName="email"
+              [class.ion-touched]="email.touched"
+              [class.ion-untouched]="!email.touched"
+              type="email"
+              [label]="copy().label"
+              labelPlacement="stacked"
+              autocomplete="email"
+              autocapitalize="off"
+              [spellcheck]="false"
+              enterkeyhint="send"
+              inputmode="email"
+              [errorText]="emailError"
+            />
+            @if (error(); as message) {
+              <ion-note class="message" color="danger" role="alert">{{ message }}</ion-note>
+            }
+            <ion-button class="action" type="submit" expand="block" [disabled]="busy()">
+              @if (busy()) {
+                <ion-spinner name="crescent" aria-hidden="true" />
+              }
+              {{ busy() ? 'Sending...' : copy().action }}
+            </ion-button>
+          </form>
+        }
+      </div>
     </ion-content>
   `,
-  styles: `
-    .intro {
-      margin: 16px 16px 0;
-      color: var(--valryde-muted);
-    }
-    .message {
-      display: block;
-      margin: 0 16px 12px;
-      font-size: 14px;
-    }
-    .action {
-      margin: 8px 16px;
-    }
-  `,
+  styleUrl: './account-layout.scss',
 })
 export class EmailRequestPage {
   private readonly api = inject(AuthApiService);
@@ -128,7 +134,7 @@ export class EmailRequestPage {
   readonly sent = signal(false);
 
   async submit(): Promise<void> {
-    if (this.email.invalid || this.busy()) {
+    if (this.email.invalid || this.busy() || this.sent()) {
       this.email.markAsTouched();
       return;
     }

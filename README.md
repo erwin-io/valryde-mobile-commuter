@@ -8,7 +8,8 @@ The consumer-facing Valryde mobile application repository, owned by Agent C for 
 - **Routes (24–28):** route search and paginated list from the Agent A public API; a route sheet over the map with direction choice and the official route line.
 - **Account (22):** commuter registration, email verification, sign-in, profile, change email/password, sign-out and password reset against the Agent A auth API. The refresh token is kept in the iOS Keychain / Android Keystore on native builds and in memory only in the browser.
 - **Favorites (36):** save routes from the route sheet (star) and reopen them from the Favorites tab. Favorites are stored on this device only and are not synced to your account.
-- **Gated:** "Plan a trip" (place search and direct discovery, backend gap G6), live jeepneys and available-jeepney counts (Agent B).
+- **Live tracking (#29-36):** route-scoped REST and adaptive WebSocket updates, current vehicle count, public plate/color where provided, heading, and timestamps. Stale/out-of-scope entries are removed; no guessed GPS data.
+- **Destination search (#37):** native Ionic direct-trip flow consumes the existing provider-neutral Fastify contracts; hosted place-search provider remains disabled pending the cost-efficient architecture decision.
 
 To use real data locally, run `valryde-api` on `127.0.0.1:3000`; `npm start` proxies `/api` to it (`proxy.conf.json`).
 
@@ -40,14 +41,14 @@ Set-Location android
 
 Capacitor 8 requires Node 22+, Android Studio 2025.2.1 or newer, and an Android SDK platform at API 24 or newer. The generated project currently compiles and targets API 36 and requires Android 7.0 (API 24). See [`docs/testing/ANDROID_BUILD_READINESS.md`](./docs/testing/ANDROID_BUILD_READINESS.md) for the verified toolchain, permissions, reproducibility steps, and remaining owner gates.
 
-`com.valryde.commuter` remains a provisional application ID until the owner confirms the store identity. The bundled `/api` browser development URL is not a deployable device endpoint; an approved HTTPS or LAN API origin and backend CORS entry are still required for emulator or physical-device integration. Never put credentials in the Android project.
+`com.valryde.commuter` remains a provisional application ID until the owner confirms the store identity. The browser development URL remains relative through the proxy. Optimized native builds use the configured hosted endpoints below; emulator and physical-device acceptance remain separate. Never put credentials in the Android project.
 
 ## Approved baseline
 
 - Ionic Framework, Angular, Capacitor, and TypeScript
 - MapLibre with configurable map styles; OpenFreeMap is the approved MVP reference
 - Transit-first, native Ionic interaction patterns inspired by Sakay.ph
-- Vercel-hosted native WebSocket delivery plus authorized REST reconciliation (planned; contract verification required)
+- Vercel-hosted native WebSocket delivery plus authorized REST reconciliation
 - Backend-normalized place search and direct transit discovery
 - Installed GPS tracker data as the vehicle-location authority
 

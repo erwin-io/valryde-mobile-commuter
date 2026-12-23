@@ -21,6 +21,12 @@ describe('scoped REST tracking', () => {
     expect(() => decodeSnapshot({ ...payload, vehicles: [v, v] }, 'route-direction', id)).toThrow();
     expect(() => decodeSnapshot({ ...payload, vehicles: [{ ...v, position: { ...position, fixTime: '2026-12-22T04:21:00Z' } }] }, 'route-direction', id)).toThrow();
   });
+  it('retains only valid public plate/color fields and no private identities', () => {
+    const publicFixture = { ...v, plateNo: 'SYN-001', colorHex: '#44AABB', operatorName: 'private', providerId: 'private', driverName: 'private' };
+    expect(decodeSnapshot({...payload, vehicles:[publicFixture]}, 'route-direction', id).vehicles).toEqual([{ ...v, plateNo: 'SYN-001', colorHex: '#44AABB' }]);
+    expect(decodeSnapshot({...payload,vehicles:[{...publicFixture,plateNo: ' ', colorHex:'not-a-color'}]},'route-direction',id).vehicles).toEqual([v]);
+    expect(decodeSnapshot({...payload,scope:{kind:'fleet-group',id},vehicles:[publicFixture]},'fleet-group',id).vehicles).toEqual([v]);
+  });
   it('clears expired positions locally and stops polling permanently after permission loss', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'performance'] });
     const seen: TrackingView[] = [];

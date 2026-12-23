@@ -9,6 +9,8 @@ import { IonItem } from '@ionic/angular/ion-item';
 import { IonLabel } from '@ionic/angular/ion-label';
 import { IonList } from '@ionic/angular/ion-list';
 import { IonNote } from '@ionic/angular/ion-note';
+import { IonRefresher } from '@ionic/angular/ion-refresher';
+import { IonRefresherContent } from '@ionic/angular/ion-refresher-content';
 import { IonSkeletonText } from '@ionic/angular/ion-skeleton-text';
 import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
@@ -19,6 +21,8 @@ import { StatePanelComponent } from '../../shared/state-panel.component';
 import { RouteBadgeComponent } from '../routes/route-badge.component';
 import { TransitRoute, TransitRoutesService } from '../routes/transit-routes.service';
 import { FavoriteRoute, FavoritesService } from './favorites.service';
+
+const REFRESH_INTERVAL_MS = 60_000;
 
 type Resolved =
   | { status: 'loading' }
@@ -40,6 +44,8 @@ type Resolved =
     IonButton,
     IonIcon,
     IonNote,
+    IonRefresher,
+    IonRefresherContent,
     IonSkeletonText,
     RouteBadgeComponent,
     StatePanelComponent,
@@ -51,6 +57,9 @@ type Resolved =
       </ion-toolbar>
     </ion-header>
     <ion-content>
+      <ion-refresher slot="fixed" (ionRefresh)="pullToRefresh($any($event.target))">
+        <ion-refresher-content />
+      </ion-refresher>
       @if (!favorites.loaded()) {
         <div class="loading" role="status" aria-label="Loading favorites">
           <ion-skeleton-text [animated]="true" class="skeleton" />
@@ -163,6 +172,7 @@ export class FavoritesPage {
   private readonly router = inject(Router);
 
   private readonly states = signal<Partial<Record<string, Resolved>>>({});
+  private readonly resolvedAt = new Map<string, number>();
   protected readonly resolved = computed(() => this.states());
   protected readonly storageError = signal(false);
 
@@ -176,15 +186,25 @@ export class FavoritesPage {
     void this.refresh();
   }
 
-  async refresh(): Promise<void> {
+  async refresh(force = false): Promise<void> {
     await this.favorites.load();
+    const favorites = this.favorites.favorites();
+    const ids = new Set(favorites.map(item => item.routeId));
+    // Forget removed routes; a later re-save should check the official catalogue again.
+    this.states.update(states => Object.fromEntries(Object.entries(states).filter(([id]) => ids.has(id))));
+    for (const id of this.resolvedAt.keys()) if (!ids.has(id)) this.resolvedAt.delete(id);
     await Promise.all(
-      this.favorites
-        .favorites()
-        // Ready routes stay as they are; in-flight ones are not requested twice (constructor + first ionViewWillEnter).
-        .filter((f) => !['ready', 'loading'].includes(this.states()[f.routeId]?.status ?? ''))
-        .map((f) => this.resolve(f.routeId)),
+      favorites.filter((f) => {
+        const state = this.states()[f.routeId]?.status;
+        if (state === 'loading') return false;
+        return force || state !== 'ready' || Date.now() - (this.resolvedAt.get(f.routeId) ?? 0) >= REFRESH_INTERVAL_MS;
+      }).map((f) => this.resolve(f.routeId)),
     );
+  }
+
+  async pullToRefresh(refresher: { complete(): Promise<void> }): Promise<void> {
+    try { await this.refresh(true); }
+    finally { await refresher.complete(); }
   }
 
   retry(routeId: string, event: Event): void {
@@ -197,6 +217,8 @@ export class FavoritesPage {
     this.storageError.set(false);
     try {
       await this.favorites.remove(routeId);
+      this.states.update(states => Object.fromEntries(Object.entries(states).filter(([id]) => id !== routeId)));
+      this.resolvedAt.delete(routeId);
     } catch {
       this.storageError.set(true);
     }
@@ -221,6 +243,7 @@ export class FavoritesPage {
     this.setState(routeId, { status: 'loading' });
     try {
       this.setState(routeId, { status: 'ready', route: await firstValueFrom(this.routes.get(routeId)) });
+      if (this.favorites.isFavorite(routeId)) this.resolvedAt.set(routeId, Date.now());
     } catch (error) {
       const missing = error instanceof HttpErrorResponse && [400, 404].includes(error.status);
       this.setState(routeId, missing ? { status: 'missing' } : { status: 'error' });
@@ -228,6 +251,6 @@ export class FavoritesPage {
   }
 
   private setState(routeId: string, state: Resolved): void {
-    this.states.update((all) => ({ ...all, [routeId]: state }));
+    if (this.favorites.isFavorite(routeId)) this.states.update((all) => ({ ...all, [routeId]: state }));
   }
 }

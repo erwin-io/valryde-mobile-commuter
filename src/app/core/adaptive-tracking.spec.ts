@@ -1,4 +1,4 @@
-import { decodeAdaptive, adaptiveTracking, applyAdaptiveDelta } from './adaptive-tracking';
+import { decodeAdaptive, adaptiveTracking, adaptiveTrackingView, applyAdaptiveDelta, type AdaptiveTrackingView } from './adaptive-tracking';
 import { of, ReplaySubject } from 'rxjs';
 const id='10000000-0000-0000-0000-000000000001', jeepneyId='10000000-0000-0000-0000-000000000002';
 const now=new Date().toISOString();
@@ -79,5 +79,68 @@ describe('adaptive delta state', () => {
       socket.message({...delta,sequence:1});expect(results.at(-1)).toEqual([]);
       socket.message({...delta,sequence:3});expect(socket.close).toHaveBeenCalledOnce();expect(results.at(-1)).toEqual([]);
     }finally{sub.unsubscribe();vi.useRealTimers();}
+  });
+});
+
+describe('adaptive availability and reconnect', () => {
+  it('distinguishes valid zero from disconnected and rejected scope; reconnects with a new baseline', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
+    class FakeSocket extends EventTarget {
+      send=vi.fn(); close=vi.fn();
+      message(value: unknown) { this.dispatchEvent(new MessageEvent('message', {data:JSON.stringify(value)})); }
+      ready(){ this.dispatchEvent(new Event('open')); this.message({type:'ready',schemaVersion:1,mode:'push'}); }
+    }
+    const sockets: FakeSocket[]=[];
+    const views: AdaptiveTrackingView[]=[];
+    const centers = new ReplaySubject<{latitude:number;longitude:number}>(1);
+    centers.next({latitude:10.32,longitude:123.93});
+    const sub=adaptiveTrackingView({
+      endpoint:'wss://app.example/api/ws',apiBase:'https://app.example/api',pageUrl:'https://app.example',
+      token:()=> 'fixture-token',connect:()=> { const s=new FakeSocket(); sockets.push(s); return s as unknown as WebSocket; },
+    },id,centers).subscribe(view=>views.push(view));
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(views.at(-1)?.status).toBe('connecting');
+      const first=sockets[0]!;
+      first.ready();
+      first.message({...frame,centerVersion:0,delivery:'delta-v1',sequence:0,vehicles:[]});
+      expect(views.at(-1)).toEqual({status:'available',vehicles:[]});
+      first.message({...frame,type:'tracking-delta',centerVersion:0,sequence:1,positions:[row],removedVehicleIds:[]});
+      expect(views.at(-1)?.vehicles).toEqual([row]);
+      centers.next({latitude:10.32001,longitude:123.93001});
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(first.send).toHaveBeenCalledTimes(1); // GPS jitter doesn't reset the baseline.
+      first.dispatchEvent(new Event('error'));
+      expect(views.at(-1)).toEqual({status:'unavailable',vehicles:[]});
+      await vi.advanceTimersByTimeAsync(2000);
+      const second=sockets[1]!;
+      second.ready();
+      second.message({...frame,centerVersion:0,delivery:'delta-v1',sequence:0});
+      expect(views.at(-1)?.vehicles).toEqual([row]);
+      first.message({...frame,centerVersion:0,delivery:'delta-v1',sequence:0,vehicles:[]});
+      expect(views.at(-1)?.vehicles).toEqual([row]); // Late old socket ignored.
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(views.at(-1)).toEqual({status:'available',vehicles:[]}); // locally expired.
+      second.dispatchEvent(new CloseEvent('close',{code:1008,reason:'Forbidden'}));
+      expect(views.at(-1)).toEqual({status:'scope-lost',vehicles:[]});
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(sockets).toHaveLength(2);
+    } finally {sub.unsubscribe();vi.useRealTimers();}
+  });
+  it('times out a ready socket that never sends its baseline', async () => {
+    vi.useFakeTimers();
+    class FakeSocket extends EventTarget { send=vi.fn(); close=vi.fn(); }
+    const socket = new FakeSocket();
+    const views: AdaptiveTrackingView[] = [];
+    const sub = adaptiveTrackingView({endpoint:'wss://app.example/api/ws',apiBase:'https://app.example/api',pageUrl:'https://app.example',
+      token:()=> 'fixture-token',connect:()=>socket as unknown as WebSocket},id,of({latitude:10.32,longitude:123.93})).subscribe(view=>views.push(view));
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      socket.dispatchEvent(new Event('open'));
+      socket.dispatchEvent(new MessageEvent('message',{data:JSON.stringify({type:'ready',schemaVersion:1,mode:'push'})}));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(views.at(-1)?.status).toBe('unavailable');
+      expect(socket.close).toHaveBeenCalledOnce();
+    } finally { sub.unsubscribe(); vi.useRealTimers(); }
   });
 });

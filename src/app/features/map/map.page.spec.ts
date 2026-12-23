@@ -16,6 +16,9 @@ class FakeTransitMap {
   readonly zoom = input<number>();
   readonly userLocation = input<[number, number] | null>(null);
   readonly vehicles = input<unknown[]>([]);
+  readonly routeCode = input('');
+  readonly selectedVehicleId = input<string | null>(null);
+  readonly vehicleSelected = output<string>();
   readonly routeLine = input<unknown>(null);
   readonly bottomInset = input(0);
   readonly active = input(true);

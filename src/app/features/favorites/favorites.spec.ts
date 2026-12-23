@@ -253,6 +253,17 @@ describe('FavoritesPage', () => {
     expect(get).toHaveBeenCalledOnce();
   });
 
+  it('rechecks a previously available favorite on pull-to-refresh and recognizes a withdrawn route', async () => {
+    get.mockReturnValueOnce(of(transitRoute()));
+    const { page, fixture, text } = await render([{ routeId: 'route-1', directionId: null, savedAt: 1 }]);
+    expect(text()).toContain('17B');
+    get.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })));
+    const complete = vi.fn().mockResolvedValue(undefined);
+    await page.pullToRefresh({ complete });
+    await settle(fixture);
+    expect(text()).toContain('Route no longer available');
+    expect(complete).toHaveBeenCalledOnce();
+  });
   it('distinguishes a network failure (retry) from an unavailable route', async () => {
     get.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 0 })));
     const { fixture, text } = await render([{ routeId: 'route-1', directionId: null, savedAt: 1 }]);

@@ -80,7 +80,6 @@ export type RouteDetailState =
       </ion-toolbar>
     </ion-header>
     <ion-content>
-      <ng-content />
       @switch (state().status) {
         @case ('loading') {
           <div class="loading" aria-busy="true" role="status" aria-label="Loading route">
@@ -133,6 +132,7 @@ export type RouteDetailState =
                   }
                 </ion-segment>
               }
+              <ng-content />
               @if (direction(); as d) {
                 <ion-list lines="none" aria-label="Direction endpoints">
                   <ion-item>
@@ -157,9 +157,6 @@ export type RouteDetailState =
                 }
               }
             }
-            <ion-note class="note">
-              Live jeepneys on this route will appear here once live tracking is released.
-            </ion-note>
           }
         }
       }

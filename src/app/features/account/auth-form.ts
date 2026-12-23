@@ -10,9 +10,16 @@ function emailShape(control: AbstractControl): ValidationErrors | null {
   return !value || (value.length <= 254 && EMAIL_PATTERN.test(value)) ? null : { email: true };
 }
 
-export const emailValidators = [Validators.required, emailShape];
-export const passwordValidators = [Validators.required, Validators.minLength(12), Validators.maxLength(128)];
-export const displayNameValidators = [Validators.required, Validators.maxLength(120)];
+const trimmedRequired: ValidatorFn = (control) =>
+  String(control.value ?? '').trim() ? null : { required: true };
+
+export const emailValidators = [trimmedRequired, emailShape];
+export const passwordValidators = [
+  Validators.required,
+  Validators.minLength(12),
+  Validators.maxLength(128),
+];
+export const displayNameValidators = [trimmedRequired, Validators.maxLength(120)];
 
 export const EMAIL_ERROR = 'Enter a valid email address.';
 export const PASSWORD_ERROR = 'Use 12 to 128 characters.';

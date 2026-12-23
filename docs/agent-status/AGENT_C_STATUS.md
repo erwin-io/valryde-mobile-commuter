@@ -1,5 +1,14 @@
 # VALRYDE — Agent C Status
 
+## Commuter MVP development resumed (2026-12-23, 14:05 PHT)
+
+- Owner directed development of #22-37 with native Ionic/Capacitor mobile UX, public design references, actual visual review, and 30-minute status updates. Existing checklist: #24-28 accepted (5/16); other commuter rows are under implementation or acceptance.
+- Four parallel slices: account/session UX; map/live vehicle experience; route/favorites/destination discovery; minimal shared public tracking DTO. No unapproved architecture, external-provider activation, or new service. Physical #72 remains distinct.
+- Design references recorded in docs/ui-ux/DESIGN_SYSTEM.md; Dribbble transit, Figma mobile kit, official Ionic and Capacitor. Visual QA at three phone widths and native build required.
+- Hosted API has place geocoder and real email delivery disabled; Google client IDs absent. Software validation uses isolated fixtures; these are hosted acceptance gaps.
+
+- Integrated software evidence: 212/212 commuter tests (23 suites), lint, typecheck and optimized build pass; account and trip search mocked browser flows and native tab/offline layout reviewed across phone widths. Restricted real PostGIS integration 20/20 confirms public plate/color without fleet scope leak. Final production-browser 320x568 and 390x844 route/vehicle fixture acceptance passed; Android native testDebugUnitTest, lintDebug, assembleDebug all passed (6,130,649-byte debug APK). No physical GPS or hosted user acceptance claimed.
+
 ## Adaptive live tracking software prerequisite (2026-12-22)
 
 - Items #19, #23, #29–31: opt-in foreground location consent, exact authorized WSS gateway with centerVersion causal checks. The update-center protocol sends only consented foreground coordinates; route scope and token remain unchanged. No test-location environment flags or physical phone dependency.

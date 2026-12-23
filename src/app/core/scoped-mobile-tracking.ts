@@ -8,6 +8,9 @@ export interface Vehicle {
   directionId: string | null;
   routeCompliance: 'ON_ROUTE' | 'OFF_ROUTE' | 'UNKNOWN';
   availableUntil: string;
+  /** Public vehicle registration metadata; never driver/operator identity. */
+  plateNo?: string;
+  colorHex?: string;
   position: { latitude: number; longitude: number; heading: number; fixTime: string };
 }
 export interface Snapshot {
@@ -52,8 +55,14 @@ export function decodeSnapshot(value: unknown, kind: TrackingScope, id: string):
         (routeCompliance !== 'ON_ROUTE' && routeCompliance !== 'OFF_ROUTE' && routeCompliance !== 'UNKNOWN') ||
         (kind === 'route-direction' && (directionId !== id || routeCompliance !== 'ON_ROUTE')) ||
         heading === 360 || Date.parse(fixTime) > Date.parse(snapshotAt)) throw new Error('Invalid tracking position');
+    const plateNo = v['plateNo'];
+    const colorHex = v['colorHex'];
+    const publicRegistration = kind === 'route-direction' ? {
+      ...(typeof plateNo === 'string' && plateNo.trim().length > 0 && plateNo.length <= 32 && Array.from(plateNo).every(char => char.charCodeAt(0) >= 32 && char.charCodeAt(0) !== 127) ? { plateNo: plateNo.trim() } : {}),
+      ...(typeof colorHex === 'string' && /^#[0-9a-f]{6}$/i.test(colorHex) ? { colorHex } : {}),
+    } : {};
     seen.add(jeepneyId);
-    return { jeepneyId, directionId, routeCompliance, availableUntil,
+    return { jeepneyId, directionId, routeCompliance, availableUntil, ...publicRegistration,
       position: { latitude: number(p['latitude'], -90, 90), longitude: number(p['longitude'], -180, 180), heading, fixTime } };
   });
   return { availability, snapshotAt, vehicles };
@@ -76,6 +85,6 @@ export function scopedTracking(load: () => Observable<unknown>, kind: TrackingSc
     if (snapshot?.availability !== 'AVAILABLE') return { status: 'unavailable', vehicles: [] };
     // Round-trip time is included conservatively; do not rely on handset wall-clock accuracy.
     const now = Date.parse(snapshot.snapshotAt) + performance.now() - started;
-    return { status: 'available', vehicles: snapshot.vehicles.filter(v => Date.parse(v.availableUntil) > now + 1000) };
+    return { status: 'available', vehicles: snapshot.vehicles.filter(v => Math.min(Date.parse(v.availableUntil), Date.parse(v.position.fixTime) + 30_000) > now + 1000) };
   }), takeWhile(view => view.status !== 'scope-lost', true));
 }

@@ -1,0 +1,107 @@
+/* Native Ionic form surfaces; rhythm shared across authentication and account screens.
+ * Reference: https://ionicframework.com/docs/api/input
+ * Layout inspiration: https://dribbble.com/shots/27058909-Smart-Transit-Mobile-App-Login-Signup-Screen-UI
+ * https://dribbble.com/shots/26953811-Ride-Sharing-App-Login-Signup-Page-UI-Design
+ */
+.account-layout {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+  margin-inline: auto;
+  padding: 24px 20px calc(24px + var(--ion-safe-area-bottom, 0px));
+  color: var(--valryde-text);
+}
+.account-intro {
+  margin-bottom: 24px;
+}
+.account-intro h1 {
+  margin: 0 0 8px;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 30px;
+  letter-spacing: -0.02em;
+}
+.account-intro p,
+.intro,
+.fine-print {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--valryde-muted);
+}
+.account-form {
+  display: grid;
+  gap: 16px;
+}
+.account-form ion-input {
+  --background: var(--valryde-surface);
+  --border-color: var(--valryde-border);
+  --border-radius: 12px;
+  --highlight-color-focused: var(--ion-color-primary);
+  --highlight-color-invalid: var(--ion-color-danger);
+  min-width: 0;
+}
+.message {
+  display: block;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.action,
+.secondary-action {
+  margin: 0;
+  min-height: 48px;
+  --border-radius: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  text-transform: none;
+}
+.action ion-spinner {
+  width: 18px;
+  height: 18px;
+  margin-inline-end: 9px;
+}
+.secondary-action {
+  font-weight: 500;
+}
+.account-actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+.fine-print {
+  margin-top: 16px;
+  font-size: 13px;
+}
+.restoring,
+.working {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 48px 16px;
+  text-align: center;
+  color: var(--valryde-muted);
+}
+.profile-list {
+  border-radius: 16px;
+  margin: 16px 0;
+}
+.profile-list ion-item {
+  --background: var(--valryde-surface);
+}
+.profile-list h2 {
+  font-weight: 600;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.inline-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 16px 12px;
+}
+.profile-list .account-form {
+  padding: 12px 16px 0;
+}

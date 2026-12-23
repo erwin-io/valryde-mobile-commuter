@@ -12,7 +12,7 @@ export const GEOLOCATION = new InjectionToken<
   Pick<typeof Geolocation, 'getCurrentPosition' | 'checkPermissions' | 'watchPosition' | 'clearWatch'>
 >('GEOLOCATION', { providedIn: 'root', factory: () => Geolocation });
 
-/** Foreground, on-device location for map context only. The position is never transmitted. */
+/** Foreground on-device location. Locate/watch do not transmit; a caller may explicitly share with scoped tracking or trip discovery. */
 @Injectable({ providedIn: 'root' })
 export class LocationService {
   private readonly geolocation = inject(GEOLOCATION);

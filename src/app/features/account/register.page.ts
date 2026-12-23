@@ -8,9 +8,8 @@ import { IonContent } from '@ionic/angular/ion-content';
 import { IonHeader } from '@ionic/angular/ion-header';
 import { IonInput } from '@ionic/angular/ion-input';
 import { IonInputPasswordToggle } from '@ionic/angular/ion-input-password-toggle';
-import { IonItem } from '@ionic/angular/ion-item';
-import { IonList } from '@ionic/angular/ion-list';
 import { IonNote } from '@ionic/angular/ion-note';
+import { IonSpinner } from '@ionic/angular/ion-spinner';
 import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { firstValueFrom } from 'rxjs';
@@ -38,12 +37,11 @@ import {
     IonBackButton,
     IonTitle,
     IonContent,
-    IonList,
-    IonItem,
     IonInput,
     IonInputPasswordToggle,
     IonButton,
     IonNote,
+    IonSpinner,
     StatePanelComponent,
   ],
   template: `
@@ -54,95 +52,140 @@ import {
       </ion-toolbar>
     </ion-header>
     <ion-content>
-      @if (sentTo(); as email) {
-        <app-state-panel
-          icon="mail-outline"
-          title="Check your email"
-          [body]="'We sent a verification link to ' + email + '. Open it to finish creating your account.'"
-        />
-        @if (notice(); as text) {
-          <ion-note class="message" role="status">{{ text }}</ion-note>
+      <div class="account-layout">
+        @if (sentTo(); as email) {
+          <app-state-panel
+            icon="mail-outline"
+            title="Check your email"
+            [body]="
+              'We sent a verification link to ' +
+              email +
+              '. Open it to finish creating your account.'
+            "
+          />
+          <div class="account-actions">
+            @if (notice(); as text) {
+              <ion-note class="message" role="status">{{ text }}</ion-note>
+            }
+            <ion-button
+              class="action"
+              fill="outline"
+              expand="block"
+              [disabled]="busy()"
+              (click)="resend(email)"
+            >
+              Resend email
+            </ion-button>
+            <ion-button class="action" expand="block" routerLink="/tabs/account/sign-in"
+              >Go to sign in</ion-button
+            >
+          </div>
+        } @else {
+          <div class="account-intro">
+            <h1>Get started</h1>
+            <p>Create your VALRYDE account. You can browse the map without signing up.</p>
+          </div>
+          <form
+            class="account-form"
+            [attr.aria-busy]="busy()"
+            [formGroup]="form"
+            (ngSubmit)="submit()"
+          >
+            <ion-input
+              fill="outline"
+              mode="md"
+              [readonly]="busy()"
+              formControlName="displayName"
+              [class.ion-touched]="form.controls.displayName.touched"
+              [class.ion-untouched]="!form.controls.displayName.touched"
+              label="Name"
+              labelPlacement="stacked"
+              autocomplete="name"
+              [maxlength]="120"
+              errorText="Enter a name of up to 120 characters."
+            />
+            <ion-input
+              fill="outline"
+              mode="md"
+              [readonly]="busy()"
+              formControlName="email"
+              [class.ion-touched]="form.controls.email.touched"
+              [class.ion-untouched]="!form.controls.email.touched"
+              type="email"
+              label="Email"
+              labelPlacement="stacked"
+              autocomplete="email"
+              autocapitalize="off"
+              [spellcheck]="false"
+              enterkeyhint="next"
+              inputmode="email"
+              [errorText]="emailError"
+            />
+            <ion-input
+              fill="outline"
+              mode="md"
+              [readonly]="busy()"
+              formControlName="password"
+              [class.ion-touched]="form.controls.password.touched"
+              [class.ion-untouched]="!form.controls.password.touched"
+              type="password"
+              label="Password"
+              labelPlacement="stacked"
+              autocomplete="new-password"
+              [clearOnEdit]="false"
+              helperText="At least 12 characters."
+              [errorText]="passwordError"
+            >
+              <ion-input-password-toggle slot="end" />
+            </ion-input>
+            <ion-input
+              fill="outline"
+              mode="md"
+              [readonly]="busy()"
+              formControlName="confirm"
+              [class.ion-touched]="form.controls.confirm.touched"
+              [class.ion-untouched]="!form.controls.confirm.touched"
+              type="password"
+              label="Confirm password"
+              labelPlacement="stacked"
+              autocomplete="new-password"
+              [clearOnEdit]="false"
+            >
+              <ion-input-password-toggle slot="end" />
+            </ion-input>
+            @if (form.hasError('mismatch') && form.controls.confirm.touched) {
+              <ion-note class="message" color="danger" role="alert"
+                >Passwords don’t match.</ion-note
+              >
+            }
+            @if (error(); as message) {
+              <ion-note class="message" color="danger" role="alert">{{ message }}</ion-note>
+            }
+            <ion-button class="action" type="submit" expand="block" [disabled]="busy()">
+              @if (busy()) {
+                <ion-spinner name="crescent" aria-hidden="true" />
+              }
+              {{ busy() ? 'Creating account...' : 'Create account' }}
+            </ion-button>
+          </form>
+          <div class="account-actions">
+            <ion-button
+              class="secondary-action"
+              fill="clear"
+              expand="block"
+              [disabled]="busy()"
+              routerLink="/tabs/account/sign-in"
+              >Already have an account? Sign in</ion-button
+            >
+          </div>
+          <p class="fine-print">
+            Your name and email are private and never shown to drivers or operators.
+          </p>
         }
-        <ion-button class="action" fill="outline" expand="block" [disabled]="busy()" (click)="resend(email)">
-          Resend email
-        </ion-button>
-        <ion-button class="action" expand="block" routerLink="/tabs/account/sign-in">Go to sign in</ion-button>
-      } @else {
-        <form [formGroup]="form" (ngSubmit)="submit()">
-          <ion-list inset>
-            <ion-item>
-              <ion-input
-                formControlName="displayName"
-                label="Name"
-                labelPlacement="stacked"
-                autocomplete="name"
-                [maxlength]="120"
-                errorText="Enter a name of up to 120 characters."
-              />
-            </ion-item>
-            <ion-item>
-              <ion-input
-                formControlName="email"
-                type="email"
-                label="Email"
-                labelPlacement="stacked"
-                autocomplete="email"
-                inputmode="email"
-                [errorText]="emailError"
-              />
-            </ion-item>
-            <ion-item>
-              <ion-input
-                formControlName="password"
-                type="password"
-                label="Password"
-                labelPlacement="stacked"
-                autocomplete="new-password"
-                helperText="At least 12 characters."
-                [errorText]="passwordError"
-              >
-                <ion-input-password-toggle slot="end" />
-              </ion-input>
-            </ion-item>
-            <ion-item>
-              <ion-input
-                formControlName="confirm"
-                type="password"
-                label="Confirm password"
-                labelPlacement="stacked"
-                autocomplete="new-password"
-              >
-                <ion-input-password-toggle slot="end" />
-              </ion-input>
-            </ion-item>
-          </ion-list>
-          @if (form.hasError('mismatch') && form.controls.confirm.touched) {
-            <ion-note class="message" color="danger" role="alert">Passwords don’t match.</ion-note>
-          }
-          @if (error(); as message) {
-            <ion-note class="message" color="danger" role="alert">{{ message }}</ion-note>
-          }
-          <ion-button class="action" type="submit" expand="block" [disabled]="busy()">Create account</ion-button>
-        </form>
-        <p class="fine-print">Your name and email are private and never shown to drivers or operators.</p>
-      }
+      </div>
     </ion-content>
   `,
-  styles: `
-    .message {
-      display: block;
-      margin: 0 16px 12px;
-      font-size: 14px;
-    }
-    .action {
-      margin: 8px 16px;
-    }
-    .fine-print {
-      margin: 12px 16px;
-      font-size: 14px;
-      color: var(--valryde-muted);
-    }
-  `,
+  styleUrl: './account-layout.scss',
 })
 export class RegisterPage {
   private readonly api = inject(AuthApiService);
@@ -164,7 +207,7 @@ export class RegisterPage {
   readonly sentTo = signal<string | null>(null);
 
   async submit(): Promise<void> {
-    if (this.form.invalid || this.busy()) {
+    if (this.form.invalid || this.busy() || this.sentTo()) {
       this.form.markAllAsTouched();
       return;
     }
@@ -185,7 +228,9 @@ export class RegisterPage {
   }
 
   async resend(email: string): Promise<void> {
+    if (this.busy() || this.sentTo() !== email) return;
     this.busy.set(true);
+    this.notice.set(null);
     try {
       await firstValueFrom(this.api.resendVerification(email));
       this.notice.set('If the address still needs verifying, a new email is on its way.');

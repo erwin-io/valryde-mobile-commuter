@@ -1,0 +1,214 @@
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
+import { Subject, firstValueFrom, of, throwError } from 'rxjs';
+import { APP_CONFIG } from '../../core/app-config';
+import { REQUIRES_AUTH } from '../../core/auth/auth-api.service';
+import { SessionService, SessionStatus } from '../../core/auth/session.service';
+import { LocationResult, LocationService } from '../map/location.service';
+import { TripPlannerComponent } from './trip-planner.component';
+import { DirectRouteCandidate, DirectRouteDiscovery, Place, PlaceSearchResult, TripPlannerService } from './trip-planner.service';
+
+const carbon: Place = { id:'osm:N:1', name:'Carbon Market', label:'Carbon Market, Cebu City', lat:10.293, lng:123.901 };
+const park: Place = { id:'osm:N:2', name:'IT Park', label:'IT Park, Cebu City', lat:10.33, lng:123.907 };
+const result: DirectRouteCandidate = {
+  route: { id:'r1', routeCode:'17B', publicName:'Carbon - IT Park', routeColorHex:'#006b67' },
+  direction: { id:'d1', directionLabel:'Northbound', originName:'Carbon', destinationName:'IT Park' },
+  originDistanceM:120, destinationDistanceM:340,
+};
+const attribution = '© OpenStreetMap contributors';
+
+describe('TripPlannerService', () => {
+  beforeEach(() => TestBed.configureTestingModule({
+    providers: [provideHttpClient(), provideHttpClientTesting(), { provide: APP_CONFIG, useValue: { apiBaseUrl:'/api' } }],
+  }));
+  afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+  it('calls authenticated VALRYDE geocoding, without sending coordinates or contacting Photon directly', async () => {
+    const pending = firstValueFrom(TestBed.inject(TripPlannerService).search(' IT Park '));
+    const request = TestBed.inject(HttpTestingController).expectOne(r => r.url === '/api/places/search');
+    expect(request.request.method).toBe('GET');
+    expect(request.request.context.get(REQUIRES_AUTH)).toBe(true);
+    expect(request.request.params.keys().sort()).toEqual(['limit', 'q']);
+    expect(request.request.params.get('q')).toBe('IT Park');
+    request.flush({ places:[park], attribution });
+    expect(await pending).toEqual({ places:[park], attribution });
+  });
+
+  it('calls the public direct discovery endpoint with explicit selected coordinates and 500 m bound', async () => {
+    const pending = firstValueFrom(TestBed.inject(TripPlannerService).discover([carbon.lng, carbon.lat], [park.lng, park.lat]));
+    const request = TestBed.inject(HttpTestingController).expectOne(r => r.url === '/api/transit-routes/discover');
+    expect(request.request.context.get(REQUIRES_AUTH)).toBe(false);
+    const params = request.request.params;
+    expect(params.get('lng')).toBe(String(carbon.lng));
+    expect(params.get('lat')).toBe(String(carbon.lat));
+    expect(params.get('destinationLng')).toBe(String(park.lng));
+    expect(params.get('destinationLat')).toBe(String(park.lat));
+    expect(params.get('maxWalkM')).toBe('500');
+    expect(params.get('limit')).toBe('5');
+    request.flush({ candidates:[result], directRouteFound:true });
+    expect(await pending).toEqual({ candidates:[result], directRouteFound:true });
+  });
+});
+
+describe('TripPlannerComponent', () => {
+  const search = vi.fn();
+  const discover = vi.fn();
+  const locate = vi.fn();
+  const status = signal<SessionStatus>('signed-in');
+
+  async function setup(initial: SessionStatus = 'signed-in') {
+    status.set(initial);
+    search.mockReset();
+    discover.mockReset();
+    locate.mockReset();
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: SessionService, useValue: { status } },
+        { provide: TripPlannerService, useValue: { search, discover } },
+        { provide: LocationService, useValue: { locate } },
+      ],
+    });
+    const fixture = TestBed.createComponent(TripPlannerComponent);
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+    return { fixture, component: fixture.componentInstance, text: () => fixture.nativeElement.textContent as string };
+  }
+
+  function chooseDestination(component: TripPlannerComponent) {
+    search.mockReturnValueOnce(of({ places:[park], attribution }));
+    component.chooseField('destination');
+    component.updateQuery('IT Park');
+    component.searchPlaces();
+    component.selectPlace(park);
+  }
+
+  function chooseOrigin(component: TripPlannerComponent) {
+    search.mockReturnValueOnce(of({ places:[carbon], attribution }));
+    component.chooseField('origin');
+    component.updateQuery('Carbon');
+    component.searchPlaces();
+    component.selectPlace(carbon);
+  }
+
+  it('requires a signed-in account for place search and leaves public route browsing available', async () => {
+    const { component, text } = await setup('signed-out');
+    expect(text()).toContain('Sign in to search places');
+    expect(text()).toContain('Browse routes instead');
+    component.updateQuery('Carbon');
+    component.searchPlaces();
+    expect(search).not.toHaveBeenCalled();
+    const browse = vi.fn();
+    component.browse.subscribe(browse);
+    component.browse.emit();
+    expect(browse).toHaveBeenCalled();
+  });
+
+  it('uses location only on demand and discovers direct rides only after explicit selection and action', async () => {
+    const { fixture, component, text } = await setup();
+    expect(locate).not.toHaveBeenCalled();
+    locate.mockResolvedValue({ kind:'located', position:[carbon.lng, carbon.lat] });
+    await component.useCurrentLocation();
+    expect(locate).toHaveBeenCalledTimes(1);
+    expect(component.field()).toBe('destination');
+    chooseDestination(component);
+    expect(discover).not.toHaveBeenCalled();
+    discover.mockReturnValueOnce(of({ candidates:[result], directRouteFound:true }));
+    component.findRoutes();
+    await fixture.whenStable();
+    expect(discover).toHaveBeenCalledWith([carbon.lng, carbon.lat], [park.lng, park.lat]);
+    expect(text()).toContain('Direct jeepney rides');
+    expect(text()).toContain('17B');
+    expect(text()).toContain('120 m from start');
+    expect(text()).toContain('340 m from destination');
+    expect(text()).toContain(attribution);
+    const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    component.open(result);
+    expect(nav).toHaveBeenCalledWith(['/tabs/map'], { queryParams:{ route:'r1', direction:'d1' } });
+  });
+
+  it('permits manual origin after denied location and reports no direct route found', async () => {
+    const { fixture, component, text } = await setup();
+    locate.mockResolvedValue({ kind:'denied' });
+    await component.useCurrentLocation();
+    await fixture.whenStable();
+    expect(text()).toContain('Location permission was denied');
+    chooseOrigin(component);
+    chooseDestination(component);
+    discover.mockReturnValueOnce(of({ candidates:[], directRouteFound:false }));
+    component.findRoutes();
+    await fixture.whenStable();
+    expect(text()).toContain('No direct route found');
+    expect(text()).toContain('within 500 m');
+  });
+
+  it('shows a 503 provider-disabled fallback and no raw server error or fake results', async () => {
+    const { fixture, component, text } = await setup();
+    search.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status:503, error:{ error:{ code:'GEOCODER_UNAVAILABLE', message:'internal details' } } })));
+    component.updateQuery('Carbon');
+    component.searchPlaces();
+    await fixture.whenStable();
+    expect(text()).toContain('Place search is temporarily unavailable');
+    expect(text()).toContain('Browse routes instead');
+    expect(text()).not.toContain('internal details');
+    expect(component.places()).toEqual([]);
+  });
+
+  it('does not issue tiny or duplicate queries; cancels stale requests and ignores outside-Philippines results', async () => {
+    const { component } = await setup();
+    const pending = new Subject<PlaceSearchResult>();
+    search.mockReturnValueOnce(pending);
+    component.updateQuery('C');
+    component.searchPlaces();
+    expect(search).not.toHaveBeenCalled();
+    component.updateQuery('Carbon');
+    component.searchPlaces();
+    component.searchPlaces();
+    expect(search).toHaveBeenCalledTimes(1);
+    component.updateQuery('IT Park');
+    expect(pending.observed).toBe(false);
+    pending.next({ places:[carbon], attribution });
+    search.mockReturnValueOnce(of({ places:[park, {...carbon, id:'outside', lat:0}], attribution }));
+    component.searchPlaces();
+    expect(component.places()).toEqual([park]);
+  });
+
+  it('cancels discovery when changing an endpoint and location when switching field', async () => {
+    const { component } = await setup();
+    let resolve!: (value: LocationResult) => void;
+    locate.mockReturnValue(new Promise<LocationResult>(r => { resolve = r; }));
+    const old = component.useCurrentLocation();
+    component.chooseField('destination');
+    resolve({ kind:'located', position:[carbon.lng, carbon.lat] });
+    await old;
+    expect(component.origin()).toBeNull();
+    chooseOrigin(component);
+    chooseDestination(component);
+    const pending = new Subject<DirectRouteDiscovery>();
+    discover.mockReturnValueOnce(pending);
+    component.findRoutes();
+    expect(pending.observed).toBe(true);
+    component.chooseField('origin');
+    expect(pending.observed).toBe(false);
+    pending.next({ candidates:[result], directRouteFound:true });
+    expect(component.candidates()).toEqual([]);
+  });
+
+  it('clears account-bound trip selections and cancels requests at sign-out', async () => {
+    const { fixture, component } = await setup();
+    chooseOrigin(component);
+    const pending = new Subject<PlaceSearchResult>();
+    search.mockReturnValueOnce(pending);
+    component.updateQuery('IT Park');
+    component.searchPlaces();
+    expect(pending.observed).toBe(true);
+    status.set('signed-out');
+    await fixture.whenStable();
+    expect(component.origin()).toBeNull();
+    expect(component.destination()).toBeNull();
+    expect(pending.observed).toBe(false);
+  });
+});

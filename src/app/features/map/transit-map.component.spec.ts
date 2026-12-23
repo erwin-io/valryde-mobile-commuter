@@ -10,7 +10,9 @@ class FakeMap {
   fitBounds = vi.fn();
   setPaintProperty = vi.fn();
   addSource = vi.fn();
+  addControl = vi.fn();
   addLayer = vi.fn();
+  queryRenderedFeatures = vi.fn((): { properties: Record<string, unknown> }[] => []);
   resize = vi.fn();
   stop = vi.fn();
   on(event: string, handler: (event?: unknown) => void) {
@@ -94,7 +96,7 @@ describe('TransitMapComponent', () => {
     expect(fixture.componentInstance.state()).toBe('ready');
     const layerIds = maps[0].addLayer.mock.calls.map(([layer]) => layer.id);
     // The user-location dot is added last so it draws above the route line.
-    expect(layerIds).toEqual(['valryde-route-casing', 'valryde-route-line', 'valryde-adaptive-vehicles', 'valryde-user-location']);
+    expect(layerIds).toEqual(['valryde-route-casing', 'valryde-route-line', 'valryde-adaptive-vehicles', 'valryde-vehicle-label', 'valryde-user-location']);
     expect(fixture.nativeElement.textContent).not.toContain('Loading map');
   });
 
@@ -155,12 +157,37 @@ describe('TransitMapComponent', () => {
     ]);
     await fixture.whenStable();
     expect(maps[0].data['valryde-adaptive-vehicles'].features).toEqual([
-      expect.objectContaining({properties:{tier:'live'},geometry:{type:'Point',coordinates:[123.91,10.31]}}),
-      expect.objectContaining({properties:{tier:'estimated'},geometry:{type:'Point',coordinates:[123.95,10.31]}}),
+      expect.objectContaining({properties:expect.objectContaining({tier:'live'}),geometry:{type:'Point',coordinates:[123.91,10.31]}}),
+      expect.objectContaining({properties:expect.objectContaining({tier:'estimated'}),geometry:{type:'Point',coordinates:[123.95,10.31]}}),
     ]);
     fixture.componentRef.setInput('vehicles',[]);
     await fixture.whenStable();
     expect(maps[0].data['valryde-adaptive-vehicles'].features).toEqual([]);
+  });
+
+  it('renders registered color and route code and emits only the selected authorized marker', async () => {
+    const fixture = await render();
+    maps[0].emit('load');
+    fixture.componentRef.setInput('routeCode', '01K');
+    fixture.componentRef.setInput('selectedVehicleId', 'near');
+    fixture.componentRef.setInput('vehicles', [{
+      directionId:'direction', routeCompliance:'ON_ROUTE', availableUntil:'2026-12-23T00:00:30Z',
+      jeepneyId:'near', tier:'snapshot', plateNo:'SYN-101', colorHex:'#FA0100',
+      position:{latitude:10.31,longitude:123.91,heading:90,fixTime:'2026-12-23T00:00:00Z'}
+    }]);
+    await fixture.whenStable();
+    expect(maps[0].data['valryde-adaptive-vehicles'].features).toEqual([expect.objectContaining({
+      properties: {jeepneyId:'near',tier:'snapshot',color:'#FA0100',selected:true,label:'01K'},
+      geometry: {type:'Point',coordinates:[123.91,10.31]},
+    })]);
+    const selected = vi.fn();
+    fixture.componentInstance.vehicleSelected.subscribe(selected);
+    maps[0].queryRenderedFeatures.mockReturnValue([{properties:{jeepneyId:'unrelated'}}]);
+    maps[0].emit('click',{point:{x:100,y:100}});
+    expect(selected).not.toHaveBeenCalled();
+    maps[0].queryRenderedFeatures.mockReturnValue([{properties:{jeepneyId:'near'}}]);
+    maps[0].emit('click',{point:{x:100,y:100}});
+    expect(selected).toHaveBeenCalledWith('near');
   });
 
   const line: RouteLine = {

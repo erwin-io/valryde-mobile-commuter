@@ -12,11 +12,7 @@ import { ConnectivityService } from '../core/connectivity.service';
   `,
   styles: `
     .offline-banner {
-      position: absolute;
-      z-index: 1000;
-      top: 0;
-      left: 0;
-      right: 0;
+      box-sizing: border-box;
       padding: calc(var(--ion-safe-area-top, 0px) + 8px) 16px 8px;
       background: var(--valryde-warning);
       color: #fff;

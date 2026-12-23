@@ -9,9 +9,8 @@ import { IonContent } from '@ionic/angular/ion-content';
 import { IonHeader } from '@ionic/angular/ion-header';
 import { IonInput } from '@ionic/angular/ion-input';
 import { IonInputPasswordToggle } from '@ionic/angular/ion-input-password-toggle';
-import { IonItem } from '@ionic/angular/ion-item';
-import { IonList } from '@ionic/angular/ion-list';
 import { IonNote } from '@ionic/angular/ion-note';
+import { IonSpinner } from '@ionic/angular/ion-spinner';
 import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { firstValueFrom } from 'rxjs';
@@ -19,7 +18,13 @@ import { AuthApiService } from '../../core/auth/auth-api.service';
 import { authErrorMessage } from '../../core/auth/auth-errors';
 import { SessionService } from '../../core/auth/session.service';
 import { StatePanelComponent } from '../../shared/state-panel.component';
-import { PASSWORD_ERROR, isPlausibleToken, matching, passwordValidators, scrubChallengeQuery } from './auth-form';
+import {
+  PASSWORD_ERROR,
+  isPlausibleToken,
+  matching,
+  passwordValidators,
+  scrubChallengeQuery,
+} from './auth-form';
 
 export type PasswordPageKind = 'reset' | 'change';
 
@@ -38,105 +43,128 @@ export type PasswordPageKind = 'reset' | 'change';
     IonBackButton,
     IonTitle,
     IonContent,
-    IonList,
-    IonItem,
     IonInput,
     IonInputPasswordToggle,
     IonButton,
     IonNote,
+    IonSpinner,
     StatePanelComponent,
   ],
   template: `
     <ion-header>
       <ion-toolbar>
         <ion-buttons slot="start"><ion-back-button defaultHref="/tabs/account" /></ion-buttons>
-        <ion-title>{{ kind() === 'reset' ? 'Choose a new password' : 'Change password' }}</ion-title>
+        <ion-title>{{
+          kind() === 'reset' ? 'Choose a new password' : 'Change password'
+        }}</ion-title>
       </ion-toolbar>
     </ion-header>
     <ion-content>
-      @if (done()) {
-        <app-state-panel
-          icon="checkmark-circle-outline"
-          title="Password updated"
-          [body]="
-            kind() === 'reset'
-              ? 'Sign in with your new password.'
-              : 'For your security, every device has been signed out. Sign in again with your new password.'
-          "
-        />
-        <ion-button class="action" expand="block" routerLink="/tabs/account/sign-in">Sign in</ion-button>
-      } @else if (missingToken()) {
-        <app-state-panel
-          icon="mail-outline"
-          title="Open the link from your email"
-          body="Password resets start from the link we email you. Request a new one if it has expired."
-        />
-        <ion-button class="action" expand="block" routerLink="/tabs/account/forgot-password">
-          Request a reset link
-        </ion-button>
-      } @else {
-        <form [formGroup]="form" (ngSubmit)="submit()">
-          <ion-list inset>
+      <div class="account-layout">
+        @if (done()) {
+          <app-state-panel
+            icon="checkmark-circle-outline"
+            title="Password updated"
+            [body]="
+              kind() === 'reset'
+                ? 'Sign in with your new password.'
+                : 'For your security, every device has been signed out. Sign in again with your new password.'
+            "
+          />
+          <ion-button class="action" expand="block" routerLink="/tabs/account/sign-in"
+            >Sign in</ion-button
+          >
+        } @else if (missingToken()) {
+          <app-state-panel
+            icon="mail-outline"
+            title="Open the link from your email"
+            body="Password resets start from the link we email you. Request a new one if it has expired."
+          />
+          <ion-button class="action" expand="block" routerLink="/tabs/account/forgot-password">
+            Request a reset link
+          </ion-button>
+        } @else {
+          <div class="account-intro">
+            <h1>{{ kind() === 'reset' ? 'Reset your password' : 'Update your password' }}</h1>
+            <p>Use a new password that you have not used elsewhere.</p>
+          </div>
+          <form
+            class="account-form"
+            [attr.aria-busy]="busy()"
+            [formGroup]="form"
+            (ngSubmit)="submit()"
+          >
             @if (kind() === 'change') {
-              <ion-item>
-                <ion-input
-                  formControlName="current"
-                  type="password"
-                  label="Current password"
-                  labelPlacement="stacked"
-                  autocomplete="current-password"
-                  errorText="Enter your current password."
-                >
-                  <ion-input-password-toggle slot="end" />
-                </ion-input>
-              </ion-item>
+              <ion-input
+                fill="outline"
+                mode="md"
+                [readonly]="busy()"
+                formControlName="current"
+                [class.ion-touched]="form.controls.current.touched"
+                [class.ion-untouched]="!form.controls.current.touched"
+                type="password"
+                label="Current password"
+                labelPlacement="stacked"
+                autocomplete="current-password"
+                [clearOnEdit]="false"
+                enterkeyhint="done"
+                errorText="Enter your current password."
+              >
+                <ion-input-password-toggle slot="end" />
+              </ion-input>
             }
-            <ion-item>
-              <ion-input
-                formControlName="password"
-                type="password"
-                label="New password"
-                labelPlacement="stacked"
-                autocomplete="new-password"
-                helperText="At least 12 characters."
-                [errorText]="passwordError"
+            <ion-input
+              fill="outline"
+              mode="md"
+              [readonly]="busy()"
+              formControlName="password"
+              [class.ion-touched]="form.controls.password.touched"
+              [class.ion-untouched]="!form.controls.password.touched"
+              type="password"
+              label="New password"
+              labelPlacement="stacked"
+              autocomplete="new-password"
+              [clearOnEdit]="false"
+              helperText="At least 12 characters."
+              [errorText]="passwordError"
+            >
+              <ion-input-password-toggle slot="end" />
+            </ion-input>
+            <ion-input
+              fill="outline"
+              mode="md"
+              [readonly]="busy()"
+              formControlName="confirm"
+              [class.ion-touched]="form.controls.confirm.touched"
+              [class.ion-untouched]="!form.controls.confirm.touched"
+              type="password"
+              label="Confirm new password"
+              labelPlacement="stacked"
+              autocomplete="new-password"
+              [clearOnEdit]="false"
+            >
+              <ion-input-password-toggle slot="end" />
+            </ion-input>
+            @if (form.hasError('mismatch') && form.controls.confirm.touched) {
+              <ion-note class="message" color="danger" role="alert"
+                >Passwords don’t match.</ion-note
               >
-                <ion-input-password-toggle slot="end" />
-              </ion-input>
-            </ion-item>
-            <ion-item>
-              <ion-input
-                formControlName="confirm"
-                type="password"
-                label="Confirm new password"
-                labelPlacement="stacked"
-                autocomplete="new-password"
-              >
-                <ion-input-password-toggle slot="end" />
-              </ion-input>
-            </ion-item>
-          </ion-list>
-          @if (form.hasError('mismatch') && form.controls.confirm.touched) {
-            <ion-note class="message" color="danger" role="alert">Passwords don’t match.</ion-note>
-          }
-          @if (error(); as message) {
-            <ion-note class="message" color="danger" role="alert">{{ message }}</ion-note>
-          }
-          <ion-button class="action" type="submit" expand="block" [disabled]="busy()">Save password</ion-button>
-        </form>
-      }
+            }
+            @if (error(); as message) {
+              <ion-note class="message" color="danger" role="alert">{{ message }}</ion-note>
+            }
+            <ion-button class="action" type="submit" expand="block" [disabled]="busy()">
+              @if (busy()) {
+                <ion-spinner name="crescent" aria-hidden="true" />
+              }
+              {{ busy() ? 'Saving...' : 'Save password' }}
+            </ion-button>
+          </form>
+        }
+      </div>
     </ion-content>
   `,
-  styles: `
-    .message {
-      display: block;
-      margin: 0 16px 12px;
-      font-size: 14px;
-    }
-    .action {
-      margin: 8px 16px;
-    }
-  `,
+  styleUrl: './account-layout.scss',
 })
 export class PasswordPage implements OnInit {
   private readonly api = inject(AuthApiService);
@@ -157,7 +185,9 @@ export class PasswordPage implements OnInit {
     { validators: matching('password', 'confirm') },
   );
   protected readonly passwordError = PASSWORD_ERROR;
-  protected readonly missingToken = computed(() => this.kind() === 'reset' && !isPlausibleToken(this.challengeToken()));
+  protected readonly missingToken = computed(
+    () => this.kind() === 'reset' && !isPlausibleToken(this.challengeToken()),
+  );
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
   readonly done = signal(false);
@@ -169,6 +199,7 @@ export class PasswordPage implements OnInit {
   }
 
   async submit(): Promise<void> {
+    if (this.missingToken() || this.done() || this.busy()) return;
     const current = this.form.controls.current;
     current.setValidators(this.kind() === 'change' ? [Validators.required] : []);
     current.updateValueAndValidity({ emitEvent: false });

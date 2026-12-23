@@ -4,6 +4,7 @@ import type { ScopedPreviewSocket } from './scoped-preview-socket';
 
 export type Center = { latitude: number; longitude: number };
 export type AdaptiveVehicle = Vehicle & { tier: 'live' | 'estimated'; distanceMeters: number };
+export type AdaptiveTrackingView = { status: 'connecting' | 'available' | 'unavailable' | 'scope-lost'; vehicles: AdaptiveVehicle[] };
 export function decodeAdaptive(value: unknown, direction: string): { vehicles: AdaptiveVehicle[]; snapshotAt: string } {
   const snapshot = decodeSnapshot(value, 'route-direction', direction);
   const frame = value as { type?: unknown; vehicles: { tier?: unknown; distanceMeters?: unknown }[] };
@@ -42,12 +43,24 @@ export function applyAdaptiveDelta(value: unknown, direction: string, previous: 
   if (rows.size > 1000 || (delta['availability'] === 'UNAVAILABLE' && rows.size)) throw new Error('Invalid adaptive state');
   return { vehicles: [...rows.values()], snapshotAt: update.snapshotAt };
 }
+/** Skip ordinary GPS jitter so a center change does not force a new full snapshot every fix. */
+function centerMoved(a: Center, b: Center): boolean {
+  const latitude = (a.latitude + b.latitude) * Math.PI / 360;
+  return Math.hypot((b.latitude - a.latitude) * 111_195, (b.longitude - a.longitude) * 111_195 * Math.cos(latitude)) >= 50;
+}
 function validCenter(center: Center): boolean {
   return Number.isFinite(center.latitude) && Math.abs(center.latitude) <= 90 &&
     Number.isFinite(center.longitude) && Math.abs(center.longitude) <= 180;
 }
 /** Only called after explicit consent; no token or center is sent to an untrusted origin. */
 export function adaptiveTracking(options: ScopedPreviewSocket, direction: string, centers: Observable<Center>): Observable<AdaptiveVehicle[]> {
+  return new Observable<AdaptiveVehicle[]>(subscriber => adaptiveTrackingView(options, direction, centers).subscribe({
+    next: view => subscriber.next(view.vehicles), error: error => subscriber.error(error), complete: () => subscriber.complete(),
+  }));
+}
+
+/** A valid empty snapshot differs from a connection outage; REST fallback needs that distinction. */
+export function adaptiveTrackingView(options: ScopedPreviewSocket, direction: string, centers: Observable<Center>): Observable<AdaptiveTrackingView> {
   return new Observable(sub => {
     let endpoint: URL;
     try {
@@ -58,21 +71,29 @@ export function adaptiveTracking(options: ScopedPreviewSocket, direction: string
           (api.host !== endpoint.host && !(trusted?.origin === endpoint.origin && trusted.protocol === 'wss:' &&
             trusted.pathname === '/' && !trusted.username && !trusted.password && !trusted.search && !trusted.hash)) ||
           endpoint.pathname !== api.pathname.replace(/\/$/, '') + '/ws' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
-        sub.next([]); sub.complete(); return;
+        sub.next({ status: 'unavailable', vehicles: [] }); sub.complete(); return;
       }
-    } catch { sub.next([]); sub.complete(); return; }
+    } catch { sub.next({ status: 'unavailable', vehicles: [] }); sub.complete(); return; }
     let socket: WebSocket | undefined, center: Center | undefined, initial: Center | undefined;
     let version = 0;
     let deltaSequence: number | null = null;
     let baseline = false;
     let ready = false, connecting = false, terminated = false, previousAt = -Infinity, receivedAt = 0;
+    let available = false;
+    let attempt = 0;
     let rows: AdaptiveVehicle[] = [], retry: ReturnType<typeof setTimeout> | undefined;
     let handshake: ReturnType<typeof setTimeout> | undefined;
-    const clear = () => { rows = []; sub.next([]); };
-    const schedule = () => { if (!terminated && !sub.closed) retry = setTimeout(() => void connect(), 2000); };
-    const close = (s: WebSocket, terminal = false) => {
+    const clear = (status: AdaptiveTrackingView['status']) => {
+      rows = []; available = false; sub.next({ status, vehicles: [] });
+    };
+    const schedule = () => {
+      if (terminated || sub.closed || retry !== undefined) return;
+      retry = setTimeout(() => { retry = undefined; void connect(); }, Math.min(30_000, 2000 * 2 ** Math.min(4, attempt++)));
+    };
+    const close = (s: WebSocket, terminal: 'scope-lost' | 'unavailable' | false = false) => {
       if (socket !== s) return;
-      socket = undefined; ready = false; clearTimeout(handshake); clear(); s.close();
+      socket = undefined; ready = false; baseline = false; clearTimeout(handshake);
+      clear(terminal || 'unavailable'); s.close();
       if (terminal) { terminated = true; sub.complete(); } else schedule();
     };
     async function connect(): Promise<void> {
@@ -80,7 +101,8 @@ export function adaptiveTracking(options: ScopedPreviewSocket, direction: string
       connecting = true;
       try {
         const token = await options.token();
-        if (!token || terminated || sub.closed || !center) return;
+        if (terminated || sub.closed || !center) return;
+        if (!token) { clear('scope-lost'); terminated = true; sub.complete(); return; }
         const s = (options.connect ?? ((url: string) => new WebSocket(url)))(endpoint.toString());
         socket = s; ready = false; version = 0; deltaSequence = null; baseline = false; previousAt = -Infinity; initial = center;
         handshake = setTimeout(() => close(s), 10_000);
@@ -93,8 +115,11 @@ export function adaptiveTracking(options: ScopedPreviewSocket, direction: string
         s.addEventListener('message', event => {
           if (socket !== s || sub.closed || typeof event.data !== 'string' || event.data.length > 512 * 1024) return;
           try {
-            const value = JSON.parse(event.data) as { type?: unknown; schemaVersion?: unknown; mode?: unknown; centerVersion?: unknown; delivery?: unknown; sequence?: unknown };
-            if (!ready && value.type === 'ready' && value.schemaVersion === 1 && value.mode === 'push') { ready = true; clearTimeout(handshake); return; }
+            const value = JSON.parse(event.data) as { availability?: unknown; type?: unknown; schemaVersion?: unknown; mode?: unknown; centerVersion?: unknown; delivery?: unknown; sequence?: unknown };
+            if (!ready && value.type === 'ready' && value.schemaVersion === 1) {
+              if (value.mode === 'poll') { close(s); return; } // REST fallback remains active while the gateway retries.
+              if (value.mode === 'push') { ready = true; return; } // Require a full baseline before clearing the handshake timer.
+            }
             if (!ready) return;
             if (typeof value.centerVersion !== 'number' || !Number.isInteger(value.centerVersion) || value.centerVersion < 0) { close(s); return; }
             if (value.centerVersion < version) return; // delayed previous geographic scope
@@ -114,29 +139,32 @@ export function adaptiveTracking(options: ScopedPreviewSocket, direction: string
             } else { close(s); return; }
             const at = Date.parse(snapshot.snapshotAt);
             if (at < previousAt) { close(s); return; }
+            clearTimeout(handshake); attempt = 0;
             previousAt = at; receivedAt = performance.now(); rows = snapshot.vehicles;
+            available = value.availability === 'AVAILABLE';
             emit();
           } catch { close(s); }
         });
         s.addEventListener('error', () => close(s));
-        s.addEventListener('close', event => close(s, event.code === 1008 && event.reason !== 'Reauthenticate'));
-      } catch { schedule(); } finally { connecting = false; }
+        s.addEventListener('close', event => close(s, event.code === 1008 && event.reason !== 'Reauthenticate' ? 'scope-lost' : false));
+      } catch { clear('unavailable'); schedule(); } finally { connecting = false; }
     }
     const emit = () => {
       const now = previousAt + performance.now() - receivedAt + 1000;
-      sub.next(rows.filter(v => Date.parse(v.availableUntil) > now));
+      sub.next({ status: available ? 'available' : 'unavailable', vehicles: available ? rows.filter(v => Math.min(Date.parse(v.availableUntil), Date.parse(v.position.fixTime) + 30_000) > now) : [] });
     };
+    clear('connecting');
     const centersSub = centers.subscribe(next => {
-      if (!validCenter(next)) { center = undefined; clear(); if(socket)close(socket, true); return; }
+      if (!validCenter(next)) { center = undefined; clear('unavailable'); if(socket)close(socket, 'unavailable'); return; }
       center = next;
       if (!socket && !retry) void connect();
     });
     const updates = setInterval(() => {
       const s = socket;
-      if (ready && center && initial && s && (center.latitude !== initial.latitude || center.longitude !== initial.longitude)) {
-        try { s.send(JSON.stringify({ type: 'update-center', center })); version++; deltaSequence = null; baseline = false; initial = center; clear(); } catch { close(s); }
+      if (ready && baseline && center && initial && s && centerMoved(initial, center)) {
+        try { s.send(JSON.stringify({ type: 'update-center', center })); version++; deltaSequence = null; baseline = false; initial = center; clear('connecting'); handshake = setTimeout(() => close(s), 10_000); } catch { close(s); }
       }
-      if (rows.length) emit();
+      if (baseline && available && rows.length) emit();
     }, 1100);
     return () => { terminated = true; centersSub.unsubscribe(); clearTimeout(retry); clearTimeout(handshake); clearInterval(updates); const s=socket; socket=undefined; s?.close(); };
   });

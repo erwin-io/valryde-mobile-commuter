@@ -15,7 +15,10 @@ import { RegisterPage } from './register.page';
 import { SignInPage } from './sign-in.page';
 
 const apiError = (status: number, code: string) =>
-  new HttpErrorResponse({ status, error: { error: { code, message: 'raw server text', requestId: 'req-1' } } });
+  new HttpErrorResponse({
+    status,
+    error: { error: { code, message: 'raw server text', requestId: 'req-1' } },
+  });
 
 /** Lets promise chains finish, then waits for change detection (Ionic timers make whenStable unreliable alone). */
 async function settle(fixture: ComponentFixture<unknown>) {
@@ -50,7 +53,12 @@ describe('Account pages', () => {
     const fixture = TestBed.createComponent(component);
     for (const [key, value] of Object.entries(inputs)) fixture.componentRef.setInput(key, value);
     fixture.autoDetectChanges();
-    return { fixture, page: fixture.componentInstance, replaceState, text: () => fixture.nativeElement.textContent as string };
+    return {
+      fixture,
+      page: fixture.componentInstance,
+      replaceState,
+      text: () => fixture.nativeElement.textContent as string,
+    };
   }
 
   beforeEach(() => {
@@ -93,14 +101,17 @@ describe('Account pages', () => {
     it.each([
       { email: 'username', password: 'x' },
       { email: 'u'.repeat(300), password: 'p'.repeat(150) },
-    ])('passes nonempty credentials to the server without format or length checks', async (fields) => {
-      session.signIn.mockRejectedValue(apiError(401, 'INVALID_CREDENTIALS'));
-      const { page } = render(SignInPage);
-      page.form.setValue(fields);
-      expect(page.form.valid).toBe(true);
-      await page.submit();
-      expect(session.signIn).toHaveBeenCalledWith(fields.email, fields.password);
-    });
+    ])(
+      'passes nonempty credentials to the server without format or length checks',
+      async (fields) => {
+        session.signIn.mockRejectedValue(apiError(401, 'INVALID_CREDENTIALS'));
+        const { page } = render(SignInPage);
+        page.form.setValue(fields);
+        expect(page.form.valid).toBe(true);
+        await page.submit();
+        expect(session.signIn).toHaveBeenCalledWith(fields.email, fields.password);
+      },
+    );
 
     it('signs in with a trimmed email and returns to the account tab', async () => {
       session.signIn.mockResolvedValue(undefined);
@@ -110,6 +121,29 @@ describe('Account pages', () => {
       await page.submit();
       expect(session.signIn).toHaveBeenCalledWith('rider@example.test', 'correct horse battery');
       expect(navigate).toHaveBeenCalledWith(['/tabs/account'], { replaceUrl: true });
+    });
+
+    it('does not resend verification for an edited address or with no failed sign-in', async () => {
+      const { page, fixture, text } = render(SignInPage);
+      await page.resend();
+      expect(api['resendVerification']).not.toHaveBeenCalled();
+      session.signIn.mockRejectedValue(apiError(403, 'EMAIL_NOT_VERIFIED'));
+      page.form.setValue({ email: 'rider@example.test', password: 'x' });
+      await page.submit();
+      page.form.controls.email.setValue('other@example.test');
+      await settle(fixture);
+      expect(text()).not.toContain('Resend verification email');
+      await page.resend();
+      expect(api['resendVerification']).not.toHaveBeenCalled();
+    });
+
+    it('uses standalone Ionic outlined inputs with native password visibility and no nested list items', async () => {
+      const { fixture } = render(SignInPage);
+      await settle(fixture);
+      const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+      expect(form.querySelector('ion-item')).toBeNull();
+      expect(form.querySelectorAll('ion-input[fill="outline"]')).toHaveLength(2);
+      expect(form.querySelector('ion-input-password-toggle')).not.toBeNull();
     });
 
     it('offers to resend verification for an unverified email, with generic confirmation', async () => {
@@ -147,6 +181,15 @@ describe('Account pages', () => {
       expect(api['register']).not.toHaveBeenCalled();
     });
 
+    it('rejects whitespace-only names and emails before submitting', async () => {
+      const { page } = render(RegisterPage);
+      page.form.setValue({ ...valid, displayName: '   ', email: '   ' });
+      expect(page.form.controls.displayName.hasError('required')).toBe(true);
+      expect(page.form.controls.email.hasError('required')).toBe(true);
+      await page.submit();
+      expect(api['register']).not.toHaveBeenCalled();
+    });
+
     it('registers a commuter and asks them to check their email', async () => {
       api['register'].mockReturnValue(of(testUser));
       const { fixture, page, text } = render(RegisterPage);
@@ -179,6 +222,17 @@ describe('Account pages', () => {
       expect(text()).toContain('Open the link from your email');
     });
 
+    it('reset: rejects programmatic submission with a missing token', async () => {
+      const { page } = render(PasswordPage, { kind: 'reset' });
+      page.form.setValue({
+        current: '',
+        password: 'a brand new password',
+        confirm: 'a brand new password',
+      });
+      await page.submit();
+      expect(api['resetPassword']).not.toHaveBeenCalled();
+    });
+
     it('reset: posts the emailed token with the new password', async () => {
       api['resetPassword'].mockReturnValue(of(null));
       const { fixture, page, replaceState, text } = render(
@@ -186,7 +240,11 @@ describe('Account pages', () => {
         { kind: 'reset', token: 't'.repeat(32) },
         `/auth/reset-password?token=${'t'.repeat(32)}`,
       );
-      page.form.setValue({ current: '', password: 'a brand new password', confirm: 'a brand new password' });
+      page.form.setValue({
+        current: '',
+        password: 'a brand new password',
+        confirm: 'a brand new password',
+      });
       await page.submit();
       await settle(fixture);
       expect(api['resetPassword']).toHaveBeenCalledWith('t'.repeat(32), 'a brand new password');
@@ -197,13 +255,20 @@ describe('Account pages', () => {
     it('change: requires the current password, then ends the local session', async () => {
       api['changePassword'].mockReturnValue(of(null));
       const { page } = render(PasswordPage, { kind: 'change' });
-      page.form.setValue({ current: '', password: 'a brand new password', confirm: 'a brand new password' });
+      page.form.setValue({
+        current: '',
+        password: 'a brand new password',
+        confirm: 'a brand new password',
+      });
       await page.submit();
       expect(api['changePassword']).not.toHaveBeenCalled();
 
       page.form.controls.current.setValue('the old password!');
       await page.submit();
-      expect(api['changePassword']).toHaveBeenCalledWith('the old password!', 'a brand new password');
+      expect(api['changePassword']).toHaveBeenCalledWith(
+        'the old password!',
+        'a brand new password',
+      );
       expect(session.clearLocal).toHaveBeenCalled();
       expect(page.done()).toBe(true);
     });
@@ -225,7 +290,10 @@ describe('Account pages', () => {
 
     it('explains an expired or used link', async () => {
       api['verifyEmail'].mockReturnValue(throwError(() => apiError(400, 'INVALID_CHALLENGE')));
-      const { fixture, text } = render(EmailLinkPage, { kind: 'verify-email', token: 'v'.repeat(32) });
+      const { fixture, text } = render(EmailLinkPage, {
+        kind: 'verify-email',
+        token: 'v'.repeat(32),
+      });
       await settle(fixture);
       expect(text()).toContain('expired or has already been used');
     });
@@ -335,14 +403,22 @@ describe('Account pages', () => {
 
     it('offers a new verification email when the link has expired', async () => {
       api['verifyEmail'].mockReturnValue(throwError(() => apiError(400, 'INVALID_CHALLENGE')));
-      const { fixture, text } = render(EmailLinkPage, { kind: 'verify-email', token: 'v'.repeat(32) });
+      const { fixture, text } = render(EmailLinkPage, {
+        kind: 'verify-email',
+        token: 'v'.repeat(32),
+      });
       await settle(fixture);
       expect(text()).toContain('Send a new verification email');
     });
 
     it('does not offer verification resend on a failed email-change link', async () => {
-      api['confirmEmailChange'].mockReturnValue(throwError(() => apiError(400, 'INVALID_CHALLENGE')));
-      const { fixture, text } = render(EmailLinkPage, { kind: 'confirm-email-change', token: 'c'.repeat(32) });
+      api['confirmEmailChange'].mockReturnValue(
+        throwError(() => apiError(400, 'INVALID_CHALLENGE')),
+      );
+      const { fixture, text } = render(EmailLinkPage, {
+        kind: 'confirm-email-change',
+        token: 'c'.repeat(32),
+      });
       await settle(fixture);
       expect(text()).not.toContain('Send a new verification email');
     });
@@ -387,7 +463,9 @@ describe('Account pages', () => {
       await page.submit();
       await settle(fixture);
       const alerts = [...fixture.nativeElement.querySelectorAll('[role="alert"]')] as HTMLElement[];
-      expect(alerts.some((el) => el.textContent?.includes('Email or password is incorrect.'))).toBe(true);
+      expect(alerts.some((el) => el.textContent?.includes('Email or password is incorrect.'))).toBe(
+        true,
+      );
     });
   });
 });

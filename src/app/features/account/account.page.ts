@@ -1,6 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { IonAlert } from '@ionic/angular/ion-alert';
 import { IonButton } from '@ionic/angular/ion-button';
 import { IonContent } from '@ionic/angular/ion-content';
 import { IonHeader } from '@ionic/angular/ion-header';
@@ -36,6 +37,7 @@ import { displayNameValidators, trimmed } from './auth-form';
     IonInput,
     IonNote,
     IonButton,
+    IonAlert,
     IonSpinner,
     StatePanelComponent,
   ],
@@ -46,124 +48,138 @@ import { displayNameValidators, trimmed } from './auth-form';
       </ion-toolbar>
     </ion-header>
     <ion-content>
-      @switch (session.status()) {
-        @case ('restoring') {
-          <div class="restoring" role="status">
-            <ion-spinner aria-hidden="true" />
-            <span>Restoring your session…</span>
-          </div>
-        }
-        @case ('restore-failed') {
-          <app-state-panel
-            icon="cloud-offline-outline"
-            title="Can’t restore your session"
-            body="Check your connection or unlock your device, then try again. You can still use the map and routes."
-            actionLabel="Try again"
-            (action)="session.restore()"
-          />
-        }
-        @case ('signed-out') {
-          @if (session.endedByServer()) {
-            <ion-note class="message" role="alert">
-              Your session ended, for example after a password or email change on another device. Please sign in again.
-            </ion-note>
+      <div class="account-layout">
+        @switch (session.status()) {
+          @case ('restoring') {
+            <div class="restoring" role="status">
+              <ion-spinner aria-hidden="true" />
+              <span>Restoring your session…</span>
+            </div>
           }
-          <app-state-panel
-            icon="person-circle-outline"
-            title="Your VALRYDE account"
-            body="Routes and the map work without an account. Sign in to keep your profile on this device."
-          />
-          <ion-button class="action" expand="block" routerLink="/tabs/account/sign-in">Sign in</ion-button>
-          <ion-button class="action" expand="block" fill="outline" routerLink="/tabs/account/register">
-            Create an account
-          </ion-button>
-        }
-        @case ('signed-in') {
-          @if (session.user(); as user) {
-            <ion-list inset>
-              <ion-list-header><ion-label>Profile</ion-label></ion-list-header>
-              @if (editingName()) {
-                <form [formGroup]="nameForm" (ngSubmit)="saveName()">
-                  <ion-item>
+          @case ('restore-failed') {
+            <app-state-panel
+              icon="cloud-offline-outline"
+              title="Can’t restore your session"
+              body="Check your connection or unlock your device, then try again. You can still use the map and routes."
+              actionLabel="Try again"
+              (action)="session.restore()"
+            />
+          }
+          @case ('signed-out') {
+            @if (session.endedByServer()) {
+              <ion-note class="message" role="alert">
+                Your session ended, for example after a password or email change on another device.
+                Please sign in again.
+              </ion-note>
+            }
+            <app-state-panel
+              icon="person-circle-outline"
+              title="Your VALRYDE account"
+              body="Routes and the map work without an account. Sign in to keep your profile on this device."
+            />
+            <div class="account-actions">
+              <ion-button class="action" expand="block" routerLink="/tabs/account/sign-in"
+                >Sign in</ion-button
+              >
+              <ion-button
+                class="action"
+                expand="block"
+                fill="outline"
+                routerLink="/tabs/account/register"
+              >
+                Create an account
+              </ion-button>
+            </div>
+          }
+          @case ('signed-in') {
+            @if (session.user(); as user) {
+              <ion-list class="profile-list" inset>
+                <ion-list-header><ion-label>Profile</ion-label></ion-list-header>
+                @if (editingName()) {
+                  <form
+                    class="account-form"
+                    [attr.aria-busy]="busy()"
+                    [formGroup]="nameForm"
+                    (ngSubmit)="saveName()"
+                  >
                     <ion-input
+                      fill="outline"
+                      mode="md"
+                      [readonly]="busy()"
                       formControlName="name"
+                      [class.ion-touched]="name.touched"
+                      [class.ion-untouched]="!name.touched"
                       label="Name"
                       labelPlacement="stacked"
                       autocomplete="name"
                       [maxlength]="120"
                       errorText="Enter a name of up to 120 characters."
                     />
+                    <div class="inline-actions">
+                      <ion-button
+                        type="button"
+                        fill="clear"
+                        [disabled]="busy()"
+                        (click)="editingName.set(false)"
+                        >Cancel</ion-button
+                      >
+                      <ion-button type="submit" [disabled]="busy()">
+                        @if (busy()) {
+                          <ion-spinner aria-hidden="true" />
+                        }
+                        {{ busy() ? 'Saving...' : 'Save' }}</ion-button
+                      >
+                    </div>
+                  </form>
+                } @else {
+                  <ion-item button detail (click)="editName(user.displayName)">
+                    <ion-label>
+                      <p>Name</p>
+                      <h2>{{ user.displayName }}</h2>
+                    </ion-label>
                   </ion-item>
-                  <div class="inline-actions">
-                    <ion-button fill="clear" (click)="editingName.set(false)">Cancel</ion-button>
-                    <ion-button type="submit" [disabled]="busy()">Save</ion-button>
-                  </div>
-                </form>
-              } @else {
-                <ion-item button detail (click)="editName(user.displayName)">
+                }
+                <ion-item button detail routerLink="/tabs/account/change-email">
                   <ion-label>
-                    <p>Name</p>
-                    <h2>{{ user.displayName }}</h2>
+                    <p>Email</p>
+                    <h2>{{ user.email }}</h2>
                   </ion-label>
+                  <ion-note slot="end">{{
+                    user.emailVerified ? 'Verified' : 'Not verified'
+                  }}</ion-note>
                 </ion-item>
+                <ion-item button detail routerLink="/tabs/account/change-password">
+                  <ion-label>Change password</ion-label>
+                </ion-item>
+              </ion-list>
+              @if (message(); as text) {
+                <ion-note class="message" role="status">{{ text }}</ion-note>
               }
-              <ion-item button detail routerLink="/tabs/account/change-email">
-                <ion-label>
-                  <p>Email</p>
-                  <h2>{{ user.email }}</h2>
-                </ion-label>
-                <ion-note slot="end">{{ user.emailVerified ? 'Verified' : 'Not verified' }}</ion-note>
-              </ion-item>
-              <ion-item button detail routerLink="/tabs/account/change-password">
-                <ion-label>Change password</ion-label>
-              </ion-item>
-            </ion-list>
-            @if (message(); as text) {
-              <ion-note class="message" role="status">{{ text }}</ion-note>
+              <ion-button
+                class="action"
+                expand="block"
+                fill="outline"
+                color="danger"
+                [disabled]="busy()"
+                (click)="confirmSignOut.set(true)"
+              >
+                Sign out
+              </ion-button>
+              <p class="fine-print">Signing out removes your session from this device only.</p>
+              <ion-alert
+                [isOpen]="confirmSignOut()"
+                header="Sign out?"
+                message="You can still browse the map and routes without an account."
+                [buttons]="signOutButtons"
+                (didDismiss)="confirmSignOut.set(false)"
+              />
             }
-            <ion-button class="action" expand="block" fill="outline" color="danger" (click)="signOut()">
-              Sign out
-            </ion-button>
-            <p class="fine-print">Signing out removes your session from this device only.</p>
           }
         }
-      }
+      </div>
     </ion-content>
   `,
-  styles: `
-    .restoring {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 12px;
-      padding: 48px 16px;
-      color: var(--valryde-muted);
-    }
-    h2 {
-      font-weight: 600;
-      white-space: normal;
-      overflow-wrap: anywhere;
-    }
-    .inline-actions {
-      display: flex;
-      justify-content: flex-end;
-      gap: 8px;
-      padding: 4px 8px 8px;
-    }
-    .message {
-      display: block;
-      margin: 0 16px 12px;
-      font-size: 14px;
-    }
-    .action {
-      margin: 8px 16px;
-    }
-    .fine-print {
-      margin: 4px 16px;
-      font-size: 14px;
-      color: var(--valryde-muted);
-    }
-  `,
+  styleUrl: './account-layout.scss',
 })
 export class AccountPage {
   protected readonly session = inject(SessionService);
@@ -175,9 +191,20 @@ export class AccountPage {
   readonly editingName = signal(false);
   readonly busy = signal(false);
   readonly message = signal<string | null>(null);
+  readonly confirmSignOut = signal(false);
+  protected readonly signOutButtons = [
+    { text: 'Cancel', role: 'cancel' },
+    {
+      text: 'Sign out',
+      role: 'confirm',
+      handler: () => {
+        void this.signOut();
+      },
+    },
+  ];
 
   editName(current: string): void {
-    this.name.setValue(current);
+    this.name.reset(current);
     this.message.set(null);
     this.editingName.set(true);
   }
