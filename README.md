@@ -15,11 +15,12 @@ By default, `npm start` (or `ionic serve`) proxies `/api` to the hosted VALRYDE 
 
 ## Developer setup
 
-Requires Node 22 and npm 10 (`packageManager` is pinned in `package.json`).
+Requires Node 22 and npm 10 (`packageManager` is pinned in `package.json`). The repository includes `ionic.config.json` for the Ionic Angular standalone project with Capacitor integration.
 
 ```bash
 npm ci
 npm start            # http://localhost:4200
+# Or, with the Ionic CLI installed: ionic serve (http://localhost:8100)
 npm run lint
 npm run typecheck
 npm test

@@ -1,0 +1,7 @@
+{
+  "name": "Valryde Commuter",
+  "integrations": {
+    "capacitor": {}
+  },
+  "type": "angular-standalone"
+}
