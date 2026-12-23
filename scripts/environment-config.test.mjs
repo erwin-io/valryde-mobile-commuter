@@ -18,17 +18,19 @@ test('Angular selects production environment by file replacement, never runtime 
   assert.doesNotMatch(source, /isDevMode|isNativePlatform|vercel\.app/);
 });
 
-test('dev proxy defaults to local, optionally targets hosted API with TLS verification', async () => {
+test('dev proxy defaults to hosted HTTPS, optionally targets local API explicitly', async () => {
   const original = process.env.VALRYDE_API_URL;
   try {
     delete process.env.VALRYDE_API_URL;
-    const local = (await import('../proxy.conf.mjs?local')).default['/api'];
-    assert.equal(local.target, 'http://127.0.0.1:3000');
-    process.env.VALRYDE_API_URL = 'https://valryde-api.vercel.app';
     const hosted = (await import('../proxy.conf.mjs?hosted')).default['/api'];
     assert.equal(hosted.target, 'https://valryde-api.vercel.app');
     assert.equal(hosted.secure, true);
     assert.equal(hosted.changeOrigin, true);
+    process.env.VALRYDE_API_URL = 'http://127.0.0.1:3000';
+    const local = (await import('../proxy.conf.mjs?local')).default['/api'];
+    assert.equal(local.target, 'http://127.0.0.1:3000');
+    assert.equal(local.secure, true);
+    assert.equal(local.changeOrigin, true);
   } finally {
     if (original === undefined) delete process.env.VALRYDE_API_URL;
     else process.env.VALRYDE_API_URL = original;

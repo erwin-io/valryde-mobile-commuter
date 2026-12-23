@@ -1,8 +1,8 @@
-// Dev-server proxy only. Override with VALRYDE_API_URL for an approved test API.
+// Dev-server proxy only. Override with VALRYDE_API_URL for local full-stack debugging.
 export default {
   '/api': {
-    target: process.env.VALRYDE_API_URL ?? 'http://127.0.0.1:3000',
-    // Always validate TLS for HTTPS targets; the local default uses HTTP.
+    target: process.env.VALRYDE_API_URL ?? 'https://valryde-api.vercel.app',
+    // Always validate TLS for HTTPS targets; the optional local API uses HTTP.
     secure: true,
     changeOrigin: true,
   },

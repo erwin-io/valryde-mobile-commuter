@@ -11,7 +11,7 @@ The consumer-facing Valryde mobile application repository, owned by Agent C for 
 - **Live tracking (#29-36):** route-scoped REST and adaptive WebSocket updates, current vehicle count, public plate/color where provided, heading, and timestamps. Stale/out-of-scope entries are removed; no guessed GPS data.
 - **Destination search (#37):** native Ionic direct-trip flow consumes the existing provider-neutral Fastify contracts; hosted place-search provider remains disabled pending the cost-efficient architecture decision.
 
-To use real data locally, run `valryde-api` on `127.0.0.1:3000`; `npm start` proxies `/api` to it (`proxy.conf.mjs`).
+By default, `npm start` (or `ionic serve`) proxies `/api` to the hosted VALRYDE API at `https://valryde-api.vercel.app`. No local API process or CORS change is needed.
 
 ## Developer setup
 
@@ -66,17 +66,17 @@ The canonical backend (`valryde-api`) and infrastructure (`valryde-infra`) repos
 
 Production builds use the hosted VALRYDE API and the separate trusted
 WebSocket gateway; development builds (including `npm start`) use relative
-`/api` via the local Angular proxy. WebSocket stays off in development by
+`/api` via the Angular dev-server proxy, which targets the hosted API by default. WebSocket stays off in development by
 default, with REST fallback. The environment depends on the Angular build
 configuration, not whether Capacitor is detected at runtime.
 
-To review hosted API data locally without changing CORS, keep the development
-build and set an explicit dev-server upstream:
+For explicit local full-stack debugging, start the existing VALRYDE API on
+port 3000 and override the dev-server upstream in the same shell:
 
 ```powershell
-$env:VALRYDE_API_URL = "https://valryde-api.vercel.app"
+$env:VALRYDE_API_URL = "http://127.0.0.1:3000"
 npm start
-# in a new shell, or clear the override after stopping the server:
+# After stopping the server, restore the hosted default:
 Remove-Item Env:VALRYDE_API_URL -ErrorAction SilentlyContinue
 ```
 

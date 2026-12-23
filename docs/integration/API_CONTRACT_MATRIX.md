@@ -68,7 +68,7 @@ Re-verified on 2026-10-21 against Agent A's frontend handoff (`docs/integration/
 
 Error handling (`src/app/core/api-failure.ts`): status `0` → network; `404` → not found; `429` or any response with `retry-after` → rate limited (handles defect D1, where rate limits arrive as `500`); everything else → unavailable. Only safe copy and the server `requestId` are shown.
 
-Development connectivity: `ng serve` proxies `/api` to `http://127.0.0.1:3000` (`proxy.conf.mjs`), and `environment.apiBaseUrl` is `/api`. Production builds use the absolute hosted API origin in `environment.prod.ts`, plus `https://localhost` in the API's `CORS_ORIGINS` (defect D2).
+Development connectivity: `ng serve` proxies `/api` to `https://valryde-api.vercel.app` by default (`proxy.conf.mjs`), with explicit `VALRYDE_API_URL=http://127.0.0.1:3000` available for local full-stack debugging, and `environment.apiBaseUrl` is `/api`. Production builds use the absolute hosted API origin in `environment.prod.ts`, plus `https://localhost` in the API's `CORS_ORIGINS` (defect D2).
 
 Still gated: place search and direct discovery (ID 37, gap G6) show a disabled "Plan a trip" form; live jeepneys (29–35) show a note in the route sheet. No fixtures ship in the app.
 

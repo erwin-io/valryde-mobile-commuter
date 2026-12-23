@@ -1,7 +1,7 @@
 import { AppConfig } from '../app/core/app-config';
 
 export const environment: AppConfig = {
-  // Development uses the same-origin Angular dev-server proxy (proxy.conf.mjs).
+  // Development uses the same-origin Angular dev-server proxy (hosted API by default).
   verifiedNativeEmailLinks: false,
   googleSignIn: { webClientId: '', iosClientId: '' },
   apiBaseUrl: '/api',
