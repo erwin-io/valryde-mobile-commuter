@@ -1,4 +1,5 @@
 import { HttpClient, HttpContext, HttpContextToken } from '@angular/common/http';
+import { Capacitor } from '@capacitor/core';
 import { Injectable, inject } from '@angular/core';
 import { Observable, map, timeout } from 'rxjs';
 import { APP_CONFIG } from '../app-config';
@@ -36,12 +37,26 @@ export const AUTH_REQUEST_TIMEOUT_MS = 15_000;
 @Injectable({ providedIn: 'root' })
 export class AuthApiService {
   private readonly http = inject(HttpClient);
-  private readonly base = `${inject(APP_CONFIG).apiBaseUrl}/auth`;
+  private readonly config = inject(APP_CONFIG);
+  private readonly base = `${this.config.apiBaseUrl}/auth`;
+
+  private emailClient(): { client?: 'COMMUTER_NATIVE' } {
+    return this.config.verifiedNativeEmailLinks === true &&
+      Capacitor.isNativePlatform() &&
+      Capacitor.getPlatform() === 'android' &&
+      Capacitor.isPluginAvailable('App')
+      ? { client: 'COMMUTER_NATIVE' }
+      : {};
+  }
   private readonly authed = { context: new HttpContext().set(REQUIRES_AUTH, true) };
 
   register(body: { email: string; password: string; displayName: string }): Observable<AuthUser> {
     return this.bounded(
-      this.http.post<{ user: AuthUser }>(`${this.base}/register`, { ...body, role: 'COMMUTER' }),
+      this.http.post<{ user: AuthUser }>(`${this.base}/register`, {
+        ...body,
+        role: 'COMMUTER',
+        ...this.emailClient(),
+      }),
     ).pipe(map((r) => r.user));
   }
 
@@ -52,7 +67,9 @@ export class AuthApiService {
   }
 
   resendVerification(email: string): Observable<unknown> {
-    return this.bounded(this.http.post(`${this.base}/resend-verification`, { email }));
+    return this.bounded(
+      this.http.post(`${this.base}/resend-verification`, { email, ...this.emailClient() }),
+    );
   }
 
   login(email: string, password: string): Observable<TokenBundle> {
@@ -75,7 +92,9 @@ export class AuthApiService {
   }
 
   forgotPassword(email: string): Observable<unknown> {
-    return this.bounded(this.http.post(`${this.base}/forgot-password`, { email }));
+    return this.bounded(
+      this.http.post(`${this.base}/forgot-password`, { email, ...this.emailClient() }),
+    );
   }
 
   resetPassword(token: string, password: string): Observable<unknown> {
@@ -112,7 +131,9 @@ export class AuthApiService {
   }
 
   requestEmailChange(email: string): Observable<unknown> {
-    return this.bounded(this.http.post(`${this.base}/me/change-email`, { email }, this.authed));
+    return this.bounded(
+      this.http.post(`${this.base}/me/change-email`, { email, ...this.emailClient() }, this.authed),
+    );
   }
 
   private bounded<T>(request: Observable<T>): Observable<T> {

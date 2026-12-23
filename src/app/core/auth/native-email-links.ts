@@ -18,17 +18,17 @@ type Receiver = {
 };
 
 /** Strictly canonical HTTPS links with one base64url challenge; no encoded paths, userinfo,
- * fragments, other parameters, alternate hosts, ports, whitespace or normalization tricks. */
+ * query parameters, additional fragment components, alternate hosts, ports, whitespace or normalization tricks. */
 export function parseNativeEmailLink(raw: string): Challenge | undefined {
   if (raw.length > 1024) return;
   const match =
-    /^https:\/\/valryde-api\.vercel\.app(\/auth\/verify-email|\/auth\/reset-password|\/account\/confirm-email-change)\?token=([A-Za-z0-9_-]{20,512})$/.exec(
+    /^https:\/\/valryde-api\.vercel\.app(\/auth\/verify-email|\/auth\/reset-password|\/account\/confirm-email-change)#token=([A-Za-z0-9_-]{20,512})$/.exec(
       raw,
     );
   if (!match || match[0] !== raw) return;
   const path = match[1] as keyof typeof paths;
   const parsed = new URL(raw);
-  if (parsed.origin !== origin || parsed.pathname !== path) return;
+  if (parsed.origin !== origin || parsed.pathname !== path || parsed.search !== '') return;
   const [kind, route] = paths[path];
   return { kind, route, token: match[2] };
 }

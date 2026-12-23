@@ -1,11 +1,11 @@
 # Native HTTPS email links (no mobile web deployment)
 
 The app's native receiver is disabled by default. No API deployment, association, credentials, or public mobile website is created by this change. Only three callback URLs are recognized on the existing VALRYDE API HTTPS domain:
-- https://valryde-api.vercel.app/auth/verify-email?token=...
-- https://valryde-api.vercel.app/auth/reset-password?token=...
-- https://valryde-api.vercel.app/account/confirm-email-change?token=...
+- https://valryde-api.vercel.app/auth/verify-email#token=...
+- https://valryde-api.vercel.app/auth/reset-password#token=...
+- https://valryde-api.vercel.app/account/confirm-email-change#token=...
 
-Links use authentic base64url one-time API challenges; no secrets in routes, navigation state, persistent storage, or logs. The App plugin listens for warm opens and reads the cold launch URL after attaching the listener. A late cold result cannot override a new warm link. Each accepted link has an expiring memory-only handoff and random internal navigation ID. The API remains responsible for token verification, expiration, consumption and all account mutations.
+Native email requests select client: COMMUTER_NATIVE only when the Android flag and App plugin are available; legacy clients omit it. API must have COMMUTER_NATIVE_EMAIL_LINKS enabled only after actual association, SMTP, and physical link checks. Native links carry tokens exclusively in the URI fragment, never the HTTP query. Links use authentic base64url one-time API challenges; no secrets in routes, navigation state, persistent storage, or logs. The App plugin listens for warm opens and reads the cold launch URL after attaching the listener. A late cold result cannot override a new warm link. Each accepted link has an expiring memory-only handoff and random internal navigation ID. The API remains responsible for token verification, expiration, consumption and all account mutations.
 
 ## Android activation (owner-approved signing identity required)
 
@@ -15,9 +15,9 @@ Before enabling, the existing API host must serve metadata only: HTTPS GET /.wel
 [{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"com.valryde.commuter","sha256_cert_fingerprints":["APPROVED_SIGNING_CERTIFICATE_SHA256"]}}]
 ```
 
-Register the exact installed release/Play App Signing certificate(s); use approved debug association only for an intentional test. Do not associate unspecified debug keys. The API may return the metadata from its existing Fastify/Vercel host without an additional service. Coordinate the existing email URL environment settings to those three exact URLs independently (not part of this patch). If Android cannot verify the association or the app is absent, the browser will open the API URL; it may return 404. There is intentionally no hosted mobile fallback, and opening it must not consume a challenge. Explain this limitation to users before enabling.
+Register the exact installed release/Play App Signing certificate(s); use approved debug association only for an intentional test. Do not associate unspecified debug keys. The API may return the metadata from its existing Fastify/Vercel host without an additional service. Keep existing legacy APP_* URL settings unchanged; the API chooses the native callback URLs only from its fixed allowlist. If Android cannot verify the association or the app is absent, the browser will open the API URL; it may return 404. There is intentionally no hosted mobile fallback, and opening it must not consume a challenge. Explain this limitation to users before enabling.
 
-Once the signing identity and association are confirmed, add the following exact data path filters inside the existing MainActivity element of android/app/src/main/AndroidManifest.xml, **not** a wildcard path, custom scheme or HTTP fallback. These are deliberately not active in this commit until the association gate is confirmed:
+Once the signing identity and association are confirmed, uncomment the prepared exact data path filter inside the existing MainActivity element of android/app/src/main/AndroidManifest.xml, **not** a wildcard path, custom scheme or HTTP fallback. These are deliberately not active in this commit until the association gate is confirmed:
 
 ```xml
 <intent-filter android:autoVerify="true">

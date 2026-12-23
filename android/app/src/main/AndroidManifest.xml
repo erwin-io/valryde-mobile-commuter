@@ -22,6 +22,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Activation gate: uncomment only after verified domain association for the approved signer.
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="valryde-api.vercel.app" android:path="/auth/verify-email" />
+                <data android:scheme="https" android:host="valryde-api.vercel.app" android:path="/auth/reset-password" />
+                <data android:scheme="https" android:host="valryde-api.vercel.app" android:path="/account/confirm-email-change" />
+            </intent-filter>
+            -->
         </activity>
 
         <provider
