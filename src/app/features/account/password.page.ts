@@ -16,6 +16,7 @@ import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { firstValueFrom } from 'rxjs';
 import { AuthApiService } from '../../core/auth/auth-api.service';
 import { authErrorMessage } from '../../core/auth/auth-errors';
+import { NativeEmailLinks } from '../../core/auth/native-email-links';
 import { SessionService } from '../../core/auth/session.service';
 import { StatePanelComponent } from '../../shared/state-panel.component';
 import {
@@ -170,6 +171,8 @@ export class PasswordPage implements OnInit {
   private readonly api = inject(AuthApiService);
   private readonly session = inject(SessionService);
   private readonly location = inject(Location);
+  private readonly nativeLinks = inject(NativeEmailLinks);
+  readonly attempt = input<string>();
   private readonly challengeToken = signal<string | undefined>(undefined);
 
   readonly kind = input.required<PasswordPageKind>();
@@ -193,9 +196,17 @@ export class PasswordPage implements OnInit {
   readonly done = signal(false);
 
   ngOnInit(): void {
-    const token = this.token();
+    const attempt = this.attempt();
+    const token = attempt ? this.nativeLinks.take(attempt, 'reset-password') : this.token();
     this.challengeToken.set(token);
-    if (token !== undefined) scrubChallengeQuery(this.location);
+    if (!attempt && token !== undefined) scrubChallengeQuery(this.location);
+  }
+
+  ionViewWillLeave(): void {
+    if (this.kind() === 'reset' && this.attempt()) {
+      this.challengeToken.set(undefined);
+      this.form.reset();
+    }
   }
 
   async submit(): Promise<void> {
@@ -213,6 +224,7 @@ export class PasswordPage implements OnInit {
     try {
       if (this.kind() === 'reset') {
         await firstValueFrom(this.api.resetPassword(this.challengeToken() ?? '', password));
+        this.challengeToken.set(undefined);
       } else {
         await firstValueFrom(this.api.changePassword(current.value, password));
         await this.session.clearLocal();

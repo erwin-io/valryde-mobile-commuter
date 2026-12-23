@@ -6,6 +6,8 @@ export interface AppConfig {
   /** Explicit WSS endpoint for a trusted hosted gateway. */
   trackingPreviewWsEndpoint?: string;
   trackingPreviewWsTrustedOrigin?: string;
+  /** Enable only after verified Android association and approval of the actual signing identity. */
+  verifiedNativeEmailLinks?: boolean;
   googleSignIn?: { webClientId: string; iosClientId?: string };
   mapStyleUrl: string;
   /** WGS84 [longitude, latitude]. */

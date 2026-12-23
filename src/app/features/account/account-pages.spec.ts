@@ -3,7 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Type, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { GOOGLE_SIGN_IN } from '../../core/auth/google-sign-in';
 import { AuthApiService } from '../../core/auth/auth-api.service';
 import { testUser } from '../../core/auth/auth.test-helpers';
@@ -39,6 +39,7 @@ describe('Account pages', () => {
     restore: ReturnType<typeof vi.fn>;
     setUser: ReturnType<typeof vi.fn>;
     clearLocal: ReturnType<typeof vi.fn>;
+    sessionGeneration: ReturnType<typeof vi.fn>;
   };
 
   let google: { available: boolean; requestIdToken: ReturnType<typeof vi.fn> };
@@ -86,6 +87,7 @@ describe('Account pages', () => {
       restore: vi.fn(),
       setUser: vi.fn(),
       clearLocal: vi.fn(async () => undefined),
+      sessionGeneration: vi.fn(() => 0),
     };
   });
 
@@ -332,6 +334,21 @@ describe('Account pages', () => {
       expect(text()).toContain('expired or has already been used');
     });
 
+    it('does not clear a new session when email confirmation returns after signout', async () => {
+      session.status.set('signed-in');
+      session.user.set(testUser);
+      const response = new Subject<typeof testUser>();
+      api['confirmEmailChange'].mockReturnValue(response);
+      const { fixture } = render(EmailLinkPage, {
+        kind: 'confirm-email-change',
+        token: 'c'.repeat(32),
+      });
+      session.sessionGeneration.mockReturnValue(1);
+      response.next({ ...testUser, email: 'new@example.test' });
+      response.complete();
+      await settle(fixture);
+      expect(session.clearLocal).not.toHaveBeenCalled();
+    });
     it('ends the local session after confirming an email change (the API revokes all sessions)', async () => {
       session.status.set('signed-in');
       session.user.set(testUser);

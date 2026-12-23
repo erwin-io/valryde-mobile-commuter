@@ -119,6 +119,11 @@ export class SessionService {
     if (token) await this.revoke(token);
   }
 
+  /** Snapshot the session identity epoch before asynchronous challenge requests. */
+  sessionGeneration(): number {
+    return this.generation;
+  }
+
   /** Accepts a newer user payload only for the account that is still signed in. */
   setUser(user: AuthUser): void {
     if (this.status() === 'signed-in' && this.user()?.id === user.id) this.user.set(user);

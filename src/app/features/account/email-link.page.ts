@@ -10,6 +10,7 @@ import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { firstValueFrom } from 'rxjs';
 import { AuthApiService, AuthUser } from '../../core/auth/auth-api.service';
 import { authErrorMessage } from '../../core/auth/auth-errors';
+import { NativeEmailLinks } from '../../core/auth/native-email-links';
 import { SessionService } from '../../core/auth/session.service';
 import { StatePanelComponent } from '../../shared/state-panel.component';
 import { isPlausibleToken, scrubChallengeQuery } from './auth-form';
@@ -93,6 +94,8 @@ export class EmailLinkPage implements OnInit {
   private readonly api = inject(AuthApiService);
   private readonly session = inject(SessionService);
   private readonly location = inject(Location);
+  private readonly nativeLinks = inject(NativeEmailLinks);
+  readonly attempt = input<string>();
 
   readonly kind = input.required<EmailLinkKind>();
   /** Bound from `?token=`. */
@@ -106,8 +109,10 @@ export class EmailLinkPage implements OnInit {
   );
 
   async ngOnInit(): Promise<void> {
-    const token = this.token();
-    if (token !== undefined) scrubChallengeQuery(this.location);
+    const attempt = this.attempt();
+    const token = attempt ? this.nativeLinks.take(attempt, this.kind()) : this.token();
+    const generation = this.session.sessionGeneration();
+    if (!attempt && token !== undefined) scrubChallengeQuery(this.location);
     // Rejected locally: a truncated or damaged link is never sent to the API.
     if (!isPlausibleToken(token)) {
       this.error.set('The link is incomplete or damaged. Open it again from your email.');
@@ -122,8 +127,10 @@ export class EmailLinkPage implements OnInit {
       );
       this.user.set(user);
       // The API revokes every session when an email change is confirmed (credentials_version bump).
-      if (this.kind() === 'confirm-email-change') await this.session.clearLocal();
-      else if (this.session.user()?.id === user.id) this.session.setUser(user);
+      if (generation === this.session.sessionGeneration() && this.session.user()?.id === user.id) {
+        if (this.kind() === 'confirm-email-change') await this.session.clearLocal();
+        else this.session.setUser(user);
+      }
       this.state.set('done');
     } catch (error) {
       this.error.set(authErrorMessage(error));
