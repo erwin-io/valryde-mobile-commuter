@@ -41,3 +41,9 @@ Primary docs:
 - https://capacitorjs.com/docs/v8/android/configuration
 - https://developer.android.com/training/app-links/configure-assetlinks
 - https://developer.apple.com/documentation/xcode/supporting-associated-domains
+
+## Mandatory native logging privacy check
+
+Capacitor 8.5.3 defaults to logging bridge request/response payloads in debug builds. The App plugin's cold launch result and warm URL event contain the original email fragment, so even a memory-only application handoff is insufficient without disabling native bridge logs. Keep `loggingBehavior: 'none'` in capacitor.config.ts for **all** builds, and never override it with debug/production platform settings. This follows the official [Capacitor configuration documentation](https://capacitorjs.com/docs/v8/config). Android's CapConfig sets loggingEnabled=false, the bridge supplies isLoggingEnabled=false to JavaScript, and both outgoing/incoming RPC logging and native Logger calls respect that flag in the installed 8.5.3 runtime.
+
+After build and cap sync, verify the generated Android assets/capacitor.config.json includes loggingBehavior none. Build and install the approved test APK; capture a bounded fresh logcat window while exercising cold and warm synthetic fragment links, without using real tokens. Search for the synthetic token without printing it, fail on any match, and ensure the app still renders each callback screen. This is an actual device acceptance gate, not a claim that framework configuration prevents independent Android OS, third-party SDK or email-client logging. Do not activate real delivery until the runtime gate passes.
