@@ -17,9 +17,17 @@
   font-size: 15px;
 }
 .map-search ion-button::part(native) { justify-content: space-between; }
-.recenter, .perspective { right: 16px; }
-.recenter { top: calc(var(--ion-safe-area-top, 0px) + 72px); }
-.perspective { top: calc(var(--ion-safe-area-top, 0px) + 126px); }
+.map-controls {
+  top: 0;
+  right: calc(16px + var(--ion-safe-area-right, 0px));
+  transform: translateY(var(--controls-top, 130px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.map-controls.compact { flex-direction: row; }
+.map-controls[hidden] { display: none !important; }
+.map-controls ion-fab-button { margin: 0; }
 ion-fab-button { width: 46px; height: 46px; --box-shadow: 0 2px 10px #17211d26; }
 /* Native Ionic sheet stays above the tab bar. At lower breakpoints its backdrop
  * allows map gestures; the handle exposes a native expand/collapse affordance. */
@@ -70,3 +78,27 @@ ion-fab-button { width: 46px; height: 46px; --box-shadow: 0 2px 10px #17211d26; 
 .vehicle-facts strong { font-size: 14px; font-weight: 600; }
 .vehicle-list-title { color: var(--valryde-muted); margin-top: 12px; font-size: 13px; font-weight: 600; }
 .vehicle-swatch { display: inline-block; width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--valryde-muted); flex-shrink: 0; vertical-align: middle; }
+
+.tracking-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 12px;
+  border: 1px solid var(--valryde-border);
+  border-radius: 14px;
+  background: var(--valryde-background);
+}
+.tracking-empty-icon {
+  flex: 0 0 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--valryde-border);
+  border-radius: 12px;
+  background: var(--valryde-surface);
+  color: var(--valryde-muted);
+  font-size: 23px;
+}
+.tracking-empty strong { font-size: 14px; line-height: 1.35; }
+.tracking-empty p { font-size: 12px; line-height: 1.4; margin: 3px 0 0; color: var(--valryde-muted); }

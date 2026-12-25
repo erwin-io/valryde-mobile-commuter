@@ -1,10 +1,13 @@
 <ion-item button detail lines="none" (click)="selected.emit(route())">
   <app-route-badge slot="start" [code]="route().routeCode" [color]="route().routeColorHex" />
   <ion-label>
-    <h2>{{ route().publicName }}</h2>
-    @if (endpoints(); as e) { <p>{{ e }}</p> }
-    @if (route().distanceM !== null && route().distanceM !== undefined) {
-      <p>{{ route().distanceM! < 1000 ? (route().distanceM + ' m') : ((route().distanceM! / 1000).toFixed(1) + ' km') }} to route</p>
-    }
+    <h2>{{ nameIsCode() ? endpoints() || 'Transit route' : route().publicName }}</h2>
+    @if (!nameIsCode() && endpoints(); as e) { <p class="endpoints">{{ e }}</p> }
+    <p class="route-meta">
+      <span>{{ route().directions.length }} {{ route().directions.length === 1 ? 'direction' : 'directions' }}</span>
+      @if (route().distanceM !== null && route().distanceM !== undefined) {
+        <span class="distance">{{ route().distanceM! < 1000 ? (route().distanceM + ' m') : ((route().distanceM! / 1000).toFixed(1) + ' km') }} to route</span>
+      }
+    </p>
   </ion-label>
 </ion-item>

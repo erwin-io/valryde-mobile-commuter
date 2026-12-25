@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
+import { ToastController } from '@ionic/angular/toast-controller';
 import { Router, provideRouter } from '@angular/router';
 import { Subject, of, throwError } from 'rxjs';
 import { REFRESH_TOKEN_STORE } from '../../core/auth/refresh-token-store';
@@ -290,6 +291,13 @@ describe('FavoritesPage', () => {
 });
 
 describe('Route sheet favorite toggle', () => {
+  const toast = { present: vi.fn(async () => undefined), dismiss: vi.fn(async () => true), remove: vi.fn(), onDidDismiss: vi.fn(() => new Promise(() => undefined)) };
+  const toasts = { create: vi.fn(async () => toast) };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    TestBed.configureTestingModule({ providers: [{ provide: ToastController, useValue: toasts }] });
+  });
+
   it('saves with the shown direction, reflects state for assistive tech, and removes', async () => {
     const store = fakePreferences();
     TestBed.configureTestingModule({ providers: [{ provide: FAVORITES_STORE, useValue: store }] });
@@ -309,7 +317,7 @@ describe('Route sheet favorite toggle', () => {
     expect(JSON.parse(store.data.get('valryde.favorites.v1')!)[0]).toMatchObject({ routeId: 'route-1', directionId: 'in' });
     expect(aria(button(), 'aria-pressed')).toBe('true');
     expect(aria(button(), 'aria-label')).toBe('Remove from favorites');
-    expect(fixture.nativeElement.textContent).toContain('Saved to favorites on this device.');
+    expect(toasts.create).toHaveBeenCalledWith({ message: 'Saved to favorites on this device.', duration: 2400, position: 'top' });
 
     await fixture.componentInstance.toggleFavorite();
     await settle(fixture);
@@ -328,10 +336,70 @@ describe('Route sheet favorite toggle', () => {
 
     await fixture.componentInstance.toggleFavorite();
     await settle(fixture);
-    expect(fixture.nativeElement.textContent).toContain('Couldn’t update favorites on this device');
+    expect(toasts.create).toHaveBeenCalledWith({ message: 'Couldn’t update favorites on this device. Please try again.', duration: 2400, position: 'top' });
     expect(aria(([...fixture.nativeElement.querySelectorAll('ion-buttons ion-button')] as HTMLElement[]).find(b => aria(b, 'aria-label') === 'Save to favorites')!, 'aria-label')).toBe(
       'Save to favorites',
     );
+  });
+
+  it('removes pending native feedback if details close during creation', async () => {
+    const store = fakePreferences();
+    TestBed.configureTestingModule({ providers: [{ provide: FAVORITES_STORE, useValue: store }] });
+    const fixture = TestBed.createComponent(RouteDetailComponent);
+    fixture.componentRef.setInput('state', { status: 'ready', route: transitRoute() });
+    fixture.autoDetectChanges();
+    await settle(fixture);
+    let complete!: (value: typeof toast) => void;
+    toasts.create.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    const pending = fixture.componentInstance.toggleFavorite();
+    await vi.waitFor(() => expect(complete).toBeDefined());
+    fixture.destroy();
+    complete(toast);
+    await pending;
+    expect(toast.present).not.toHaveBeenCalled();
+    expect(toast.remove).toHaveBeenCalled();
+    expect(JSON.parse(store.data.get('valryde.favorites.v1')!)).toHaveLength(1);
+  });
+
+  it('replaces pending feedback with the latest favorite action without stacking toasts', async () => {
+    const store = fakePreferences();
+    TestBed.configureTestingModule({ providers: [{ provide: FAVORITES_STORE, useValue: store }] });
+    const fixture = TestBed.createComponent(RouteDetailComponent);
+    fixture.componentRef.setInput('state', { status: 'ready', route: transitRoute() });
+    fixture.autoDetectChanges();
+    await settle(fixture);
+    const stale = { ...toast, present: vi.fn(), remove: vi.fn() };
+    let complete!: (value: typeof toast) => void;
+    toasts.create.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    const saved = fixture.componentInstance.toggleFavorite();
+    await vi.waitFor(() => expect(complete).toBeDefined());
+    await fixture.componentInstance.toggleFavorite();
+    complete(stale);
+    await saved;
+    expect(stale.present).not.toHaveBeenCalled();
+    expect(stale.remove).toHaveBeenCalled();
+    expect(toasts.create).toHaveBeenLastCalledWith({ message: 'Removed from favorites.', duration: 2400, position: 'top' });
+    expect(JSON.parse(store.data.get('valryde.favorites.v1')!)).toEqual([]);
+  });
+
+  it('removes a failed overlay and preserves the successfully stored favorite', async () => {
+    const store = fakePreferences();
+    TestBed.configureTestingModule({ providers: [{ provide: FAVORITES_STORE, useValue: store }] });
+    const fixture = TestBed.createComponent(RouteDetailComponent);
+    fixture.componentRef.setInput('state', { status: 'ready', route: transitRoute() });
+    fixture.autoDetectChanges();
+    await settle(fixture);
+    const failed = {
+      ...toast,
+      present: vi.fn(async () => { throw new Error('animation failed'); }),
+      dismiss: vi.fn(async () => { throw new Error('dismiss failed'); }),
+      remove: vi.fn(),
+    };
+    toasts.create.mockResolvedValueOnce(failed);
+    await fixture.componentInstance.toggleFavorite();
+    expect(failed.remove).toHaveBeenCalledOnce();
+    expect(JSON.parse(store.data.get('valryde.favorites.v1')!)).toHaveLength(1);
+    expect(toasts.create).toHaveBeenCalledOnce();
   });
 
   it('offers no favorite action while the route is loading or failed', async () => {

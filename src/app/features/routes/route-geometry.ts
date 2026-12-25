@@ -29,11 +29,14 @@ export function routeColor(hex: unknown): string {
   return typeof hex === 'string' && HEX_COLOR.test(hex) ? hex : FALLBACK_ROUTE_COLOR;
 }
 
-/** Black or white text for a route-color badge, by WCAG relative luminance. */
-export function badgeTextColor(hex: string): '#000000' | '#FFFFFF' {
+/** Black or white text for the actual rendered color, by WCAG relative luminance. */
+export function badgeTextColor(hex: unknown): '#000000' | '#FFFFFF' {
+  // Normalize using the same contract as the fill; malformed values must not choose
+  // text for a different background. Registered #RRGGBB values are never altered.
+  const background = routeColor(hex);
   const channels = [1, 3, 5].map((i) => {
-    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    const c = parseInt(background.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   });
   const luminance = 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
   // Pick whichever contrast ratio is higher against the badge color.

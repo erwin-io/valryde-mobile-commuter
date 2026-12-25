@@ -4,7 +4,7 @@ import { HttpClient, HttpContext } from '@angular/common/http';
 import { REQUIRES_AUTH } from '../../../core/auth/auth-api.service';
 import { SessionService } from '../../../core/auth/session.service';
 import { scopedTracking, type TrackingView } from '../../../core/scoped-mobile-tracking';
-import { ChangeDetectorRef, Component, DestroyRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectorRef, Component, DestroyRef, ElementRef, NgZone, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AlertController } from '@ionic/angular/alert-controller';
@@ -30,12 +30,13 @@ import { IonModal } from '@ionic/angular/ion-modal';
 import { IonSpinner } from '@ionic/angular/ion-spinner';
 import { ToastController } from '@ionic/angular/toast-controller';
 import { addIcons } from 'ionicons';
-import { closeOutline, layersOutline, locateOutline, navigate, searchOutline, chevronForwardOutline, mapOutline } from 'ionicons/icons';
+import { closeOutline, layersOutline, locateOutline, navigate, searchOutline, chevronForwardOutline, mapOutline, busOutline } from 'ionicons/icons';
 import { APP_CONFIG } from '../../../core/app-config';
 import { RouteDetailComponent } from '../../routes/route-detail/route-detail.component';
 import { RouteSelectionService } from '../../routes/route-selection.service';
 import { LngLat, LocationService } from '../location.service';
 import { MapPlace, MapViewport, TransitMapComponent } from '../transit-map/transit-map.component';
+import { followSheetControls } from './sheet-controls-layout';
 import { fixLabel, headingLabel, mapSnapshot, sortVisibleVehicles, vehicleStatus } from '../../tracking/vehicle-map';
 
 @Component({
@@ -104,6 +105,9 @@ export class MapPage {
   readonly enablingNearby = signal(false);
   readonly selectedVehicleId = signal<string | null>(null);
   private readonly routeModal = viewChild(IonModal);
+  private readonly mapSheet = viewChild('mapSheet', { read: ElementRef<HTMLElement> });
+  private readonly mapControls = viewChild('mapControls', { read: ElementRef<HTMLElement> });
+  private readonly mapSearch = viewChild('mapSearch', { read: ElementRef<HTMLElement> });
   protected readonly listLimit = signal(25);
   private readonly fallbackMode = computed(() => this.shareNearby() && ['connecting', 'unavailable'].includes(this.adaptive().status));
   protected readonly routeCode = computed(() => {
@@ -154,6 +158,15 @@ export class MapPage {
 
   constructor() {
     if (document.hidden) this.selection.deactivate();
+    const zone = inject(NgZone);
+    effect(onCleanup => {
+      const sheet = this.mapSheet()?.nativeElement;
+      const search = this.mapSearch()?.nativeElement;
+      const controls = this.mapControls()?.nativeElement;
+      if (this.active() && sheet && search && controls) {
+        onCleanup(zone.runOutsideAngular(() => followSheetControls(sheet, search, controls)));
+      }
+    });
     const http = inject(HttpClient, { optional: true });
     const session = this.session;
     effect(onCleanup => {
@@ -216,7 +229,7 @@ export class MapPage {
     };
     document.addEventListener('visibilitychange', visibility);
     inject(DestroyRef).onDestroy(() => document.removeEventListener('visibilitychange', visibility));
-    addIcons({ closeOutline, layersOutline, locateOutline, navigate, searchOutline, chevronForwardOutline, mapOutline });
+    addIcons({ closeOutline, layersOutline, locateOutline, navigate, searchOutline, chevronForwardOutline, mapOutline, busOutline });
     inject(DestroyRef).onDestroy(() => {
       this.locateRequest++;
       this.shareNearby.set(false);

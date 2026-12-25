@@ -13,6 +13,9 @@ import { TransitNavigationIntentService } from '../transit-navigation-intent.ser
 import { ExplorePage, TransitExploreService } from '../transit-explore.service';
 
 describe('RoutesPage', () => {
+  // jsdom has no layout scrolling, while Ionic's scrollable segment brings its selected button into view.
+  beforeAll(() => { if (!HTMLElement.prototype.scrollTo) HTMLElement.prototype.scrollTo = () => undefined; });
+
   let responses: Subject<ExplorePage>[];
   const list = vi.fn();
   const locate = vi.fn();
@@ -183,6 +186,41 @@ describe('RoutesPage', () => {
     respond(1, page([exploreRoute({ distanceM: 381 })]));
     await settle(fixture);
     expect(fixture.nativeElement.textContent).toContain('381 m to route');
+  });
+
+  it('shows all four single-select coverage choices, including an unselected map area', async () => {
+    const { page: p, fixture } = await setup();
+    const segment = fixture.nativeElement.querySelector('ion-segment');
+    expect(segment.getAttribute('mode')).toBe('ios');
+    expect(Array.from(segment.querySelectorAll('ion-segment-button')).map(item => (item as HTMLElement).textContent?.trim())).toEqual(['All', 'Nearby', 'City', 'Map area']);
+    p['selectMode']('viewport');
+    await settle(fixture);
+    expect(p['scopeReady']()).toBe(false);
+    expect(responses[0].observed).toBe(false);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(fixture.nativeElement.textContent).toContain('Choose map area');
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    p['chooseMapArea']();
+    expect(navigate).toHaveBeenCalledWith(['/tabs/map']);
+    TestBed.inject(TransitNavigationIntentService).explore({ mode:'viewport', west:123.8, south:10.2, east:123.95, north:10.4 });
+    p.ionViewWillEnter();
+    expect(list).toHaveBeenLastCalledWith({ mode:'viewport', west:123.8, south:10.2, east:123.95, north:10.4, q:'', page:1, pageSize:20 });
+    respond(1, page());
+    await settle(fixture);
+    expect(fixture.nativeElement.textContent).toContain('Showing routes within the selected map area.');
+  });
+
+  it('uses the iOS searchbar and suppresses duplicate route code titles without losing endpoints or directions', async () => {
+    const { page: p, fixture } = await setup();
+    expect(fixture.nativeElement.querySelector('ion-searchbar').getAttribute('mode')).toBe('ios');
+    respond(0, page([exploreRoute({ publicName:'17B' })]));
+    await settle(fixture);
+    const card = fixture.nativeElement.querySelector('app-route-list-item');
+    expect(card.querySelector('h2').textContent).toContain('Carbon Market – IT Park');
+    expect(card.textContent.match(/17B/g)).toHaveLength(1);
+    expect(card.textContent).toContain('1 direction');
+    expect(p['recentRouteLabel']('01K · 01K')).toBe('01K');
+    expect(p['recentRouteLabel']('01K · Parkmall – Urgello')).toBe('01K · Parkmall – Urgello');
   });
 
   it('uses attributed city boundaries only after city selection', async () => {

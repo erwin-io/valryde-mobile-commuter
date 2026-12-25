@@ -18,14 +18,14 @@
         (userPanned)="stopFollowing()"
         (vehicleSelected)="selectVehicle($event)"
       />
-      <div class="map-search">
+      <div class="map-search" #mapSearch>
         <ion-button expand="block" color="light" aria-label="Search transit code or place" (click)="openSearch()">
           <ion-icon slot="start" name="search-outline" aria-hidden="true" />
           Where to? / Transit code
           <ion-icon slot="end" name="chevron-forward-outline" aria-hidden="true" />
         </ion-button>
       </div>
-      <ion-fab slot="fixed" vertical="top" horizontal="end" class="recenter">
+      <ion-fab slot="fixed" class="map-controls" #mapControls>
         <!-- ion-fab-button copies aria-* into its shadow button only once, so each state gets its own button. -->
         @if (following()) {
           <ion-fab-button color="primary" aria-label="Stop following my location" aria-pressed="true" (click)="recenter()">
@@ -46,8 +46,7 @@
             }
           </ion-fab-button>
         }
-      </ion-fab>
-      <ion-fab slot="fixed" vertical="top" horizontal="end" class="perspective">
+
         @if (perspective()) {
           <ion-fab-button color="primary" aria-label="Use 2D map" aria-pressed="true" (click)="togglePerspective()">
             <ion-icon name="layers-outline" aria-hidden="true" />
@@ -60,7 +59,7 @@
       </ion-fab>
 
       <ion-modal
-        class="map-sheet"
+        class="map-sheet" #mapSheet
         aria-label="Transit map details"
         [isOpen]="active()"
         [breakpoints]="[0.20, 0.36, 0.65, 0.9]"
@@ -103,11 +102,18 @@
                       <ion-note>Live GPS within range; estimated samples farther away. Vehicles beyond 5 km are hidden.</ion-note>
                     }
                   }
-                  <ion-note role="status">{{ trackingMessage() }}</ion-note>
+                  @if (viewAvailable() && mapVehicles().length === 0) {
+                    <div class="tracking-empty" role="status">
+                      <div class="tracking-empty-icon"><ion-icon name="bus-outline" aria-hidden="true" /></div>
+                      <div><strong>{{ trackingMessage() }}</strong><p>Official route details are still available. Check again for current GPS reports.</p></div>
+                    </div>
+                  } @else {
+                    <ion-note role="status">{{ trackingMessage() }}</ion-note>
+                  }
                   @if (selectedVehicle(); as selected) {
                     <article class="selected-details" aria-label="Selected jeepney">
                       <div class="selected-heading">
-                        <app-route-badge [code]="routeCode()" [color]="selection.line()?.color || '#5E6B65'" />
+                        <app-route-badge [code]="routeCode()" [color]="state.route.routeColorHex" />
                         <div><h3>{{ selected.plateNo || 'Plate not provided' }}</h3><p>{{ selection.direction()?.directionLabel }}</p></div>
                         <ion-button fill="clear" aria-label="Close jeepney details" (click)="selectVehicle(null)"><ion-icon slot="icon-only" name="close-outline" aria-hidden="true" /></ion-button>
                       </div>

@@ -1,18 +1,17 @@
-import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, input, output } from '@angular/core';
 import { IonButton } from '@ionic/angular/ion-button';
 import { IonButtons } from '@ionic/angular/ion-buttons';
 import { IonContent } from '@ionic/angular/ion-content';
 import { IonHeader } from '@ionic/angular/ion-header';
 import { IonIcon } from '@ionic/angular/ion-icon';
-import { IonItem } from '@ionic/angular/ion-item';
 import { IonLabel } from '@ionic/angular/ion-label';
-import { IonList } from '@ionic/angular/ion-list';
 import { IonNote } from '@ionic/angular/ion-note';
 import { IonSegment } from '@ionic/angular/ion-segment';
 import { IonSegmentButton } from '@ionic/angular/ion-segment-button';
 import { IonSkeletonText } from '@ionic/angular/ion-skeleton-text';
 import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
+import { ToastController } from '@ionic/angular/toast-controller';
 import { addIcons } from 'ionicons';
 import { closeOutline, flagOutline, radioButtonOnOutline, refreshOutline, star, starOutline } from 'ionicons/icons';
 import { ApiFailure, failureCopy } from '../../../core/api-failure';
@@ -44,8 +43,6 @@ export type RouteDetailState =
     IonSegment,
     IonSegmentButton,
     IonLabel,
-    IonList,
-    IonItem,
     IonNote,
     IonSkeletonText,
     RouteBadgeComponent,
@@ -73,7 +70,10 @@ export class RouteDetailComponent {
     return s.status === 'ready' ? (s.savedAt ?? null) : null;
   });
   private readonly favorites = inject(FavoritesService);
-  protected readonly favoriteNotice = signal<string | null>(null);
+  private readonly toasts = inject(ToastController);
+  private toast?: HTMLIonToastElement;
+  private toastGeneration = 0;
+  private destroyed = false;
   protected readonly isFavorite = computed(() => {
     const route = this.route();
     return !!route && this.favorites.favorites().some((f) => f.routeId === route.id);
@@ -94,6 +94,11 @@ export class RouteDetailComponent {
   constructor() {
     addIcons({ closeOutline, flagOutline, radioButtonOnOutline, refreshOutline, star, starOutline });
     void this.favorites.load();
+    inject(DestroyRef).onDestroy(() => {
+      this.destroyed = true;
+      this.toastGeneration++;
+      void this.dismissToast(this.toast);
+    });
   }
 
   async savePreferredDirection(): Promise<void> {
@@ -101,8 +106,38 @@ export class RouteDetailComponent {
     if (!route || !direction || !this.canUpdateFavoriteDirection()) return;
     try {
       await this.favorites.save(route.id, direction.id);
-      this.favoriteNotice.set('Preferred direction updated.');
-    } catch { this.favoriteNotice.set('Couldn’t save preferred direction. Please try again.'); }
+      await this.notifyFavorite('Preferred direction updated.');
+    } catch { await this.notifyFavorite('Couldn’t save preferred direction. Please try again.'); }
+  }
+
+  private async dismissToast(toast?: HTMLIonToastElement): Promise<void> {
+    if (!toast) return;
+    if (this.toast === toast) this.toast = undefined;
+    try {
+      if (!(await toast.dismiss())) toast.remove();
+    } catch { toast.remove(); }
+  }
+
+  private async notifyFavorite(message: string): Promise<void> {
+    if (this.destroyed) return;
+    const generation = ++this.toastGeneration;
+    let toast: HTMLIonToastElement | undefined;
+    try {
+      await this.dismissToast(this.toast);
+      if (this.destroyed || generation !== this.toastGeneration) return;
+      toast = await this.toasts.create({ message, duration: 2400, position: 'top' });
+      if (this.destroyed || generation !== this.toastGeneration) { toast.remove(); return; }
+      this.toast = toast;
+      const displayed = toast;
+      void displayed.onDidDismiss().then(() => {
+        if (this.toast === displayed) this.toast = undefined;
+      }).catch(() => undefined);
+      await displayed.present();
+      if (this.destroyed || generation !== this.toastGeneration) await this.dismissToast(displayed);
+    } catch {
+      // Feedback must not change the outcome of a saved favorite.
+      await this.dismissToast(toast);
+    }
   }
 
   /** Saves the route with the direction currently shown, or removes it. Device-local only. */
@@ -112,17 +147,17 @@ export class RouteDetailComponent {
     try {
       if (this.isFavorite()) {
         await this.favorites.remove(route.id);
-        this.favoriteNotice.set('Removed from favorites.');
+        await this.notifyFavorite('Removed from favorites.');
         return;
       }
       const result = await this.favorites.save(route.id, this.direction()?.id ?? null);
-      this.favoriteNotice.set(
+      await this.notifyFavorite(
         result === 'full'
           ? `You can save up to ${MAX_FAVORITES} favorite routes. Remove one to add this route.`
           : 'Saved to favorites on this device.',
       );
     } catch {
-      this.favoriteNotice.set('Couldn’t update favorites on this device. Please try again.');
+      await this.notifyFavorite('Couldn’t update favorites on this device. Please try again.');
     }
   }
 }

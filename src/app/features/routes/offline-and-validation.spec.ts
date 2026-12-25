@@ -123,6 +123,9 @@ describe('TransitRoutesService caching and timeouts', () => {
 });
 
 describe('Offline fallbacks', () => {
+  // jsdom has no layout scrolling; Ionic scrollable segments use this method on selection.
+  beforeAll(() => { if (!HTMLElement.prototype.scrollTo) HTMLElement.prototype.scrollTo = () => undefined; });
+
   const get = vi.fn();
   const list = vi.fn();
   let cache: RouteCacheService;

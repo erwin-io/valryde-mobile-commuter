@@ -1,9 +1,27 @@
-
-    h2 {
-      font-weight: 600;
-      white-space: normal;
-    }
-    p {
-      white-space: normal;
-    }
-ion-item { --border-radius: 12px; --min-height: 74px; margin: 5px 0; border-radius: 12px; border: 1px solid var(--valryde-border, #ddd); }
+:host { display: block; }
+ion-item {
+  --background: var(--valryde-surface);
+  --border-radius: 14px;
+  --min-height: 78px;
+  --padding-start: 14px;
+  --inner-padding-end: 12px;
+  --detail-icon-opacity: .8;
+  border: 1px solid var(--valryde-border);
+  border-radius: 14px;
+  overflow: hidden;
+}
+app-route-badge { margin-inline-end: 12px; flex-shrink: 0; }
+ion-label { margin-block: 12px; min-width: 0; }
+ion-label h2 {
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--valryde-text);
+  margin: 0 0 4px;
+}
+ion-label p { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
+.endpoints { color: var(--valryde-muted); font-size: 13px; }
+.route-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; font-size: 12px; color: var(--valryde-muted); }
+.distance { font-weight: 600; color: var(--valryde-primary); }

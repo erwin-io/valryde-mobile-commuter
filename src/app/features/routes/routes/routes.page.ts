@@ -7,6 +7,7 @@ import { IonContent } from '@ionic/angular/ion-content';
 import { IonHeader } from '@ionic/angular/ion-header';
 import { IonInfiniteScroll } from '@ionic/angular/ion-infinite-scroll';
 import { IonInfiniteScrollContent } from '@ionic/angular/ion-infinite-scroll-content';
+import { IonIcon } from '@ionic/angular/ion-icon';
 import { IonItem } from '@ionic/angular/ion-item';
 import { IonLabel } from '@ionic/angular/ion-label';
 import { IonList } from '@ionic/angular/ion-list';
@@ -22,6 +23,8 @@ import { IonSegmentButton } from '@ionic/angular/ion-segment-button';
 import { IonSkeletonText } from '@ionic/angular/ion-skeleton-text';
 import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
+import { addIcons } from 'ionicons';
+import { busOutline, chevronForwardOutline, locationOutline, mapOutline, navigateOutline } from 'ionicons/icons';
 import { Subject, debounceTime, firstValueFrom, map, takeUntil } from 'rxjs';
 import { ApiFailure, failureCopy, toApiFailure } from '../../../core/api-failure';
 import { StatePanelComponent } from '../../../shared/state-panel/state-panel.component';
@@ -35,7 +38,7 @@ import { TransitNavigationIntentService } from '../transit-navigation-intent.ser
 import { JourneyDraftService, JourneyEndpoint } from '../journey-draft.service';
 import { PlaceAutocompleteService } from '../place-autocomplete.service';
 import { Place } from '../trip-planner.service';
-import { SelectedPlace, isPhilippinePosition, selectedPlace } from '../place-selection';
+import { SelectedPlace, isPhilippinePosition, selectedPlace, validViewport } from '../place-selection';
 import { SavedPlacesService, SavedPlaceKind } from '../../favorites/saved-places.service';
 import { PlacePickerComponent } from '../place-picker/place-picker.component';
 import { TripPlannerComponent } from '../trip-planner/trip-planner.component';
@@ -60,6 +63,7 @@ type ListStatus = 'loading' | 'ready' | 'error';
     IonRefresherContent,
     IonList,
     IonItem,
+    IonIcon,
     IonSkeletonText,
     IonInfiniteScroll,
     IonInfiniteScrollContent,
@@ -138,6 +142,7 @@ export class RoutesPage {
   );
 
   constructor() {
+    addIcons({ busOutline, chevronForwardOutline, locationOutline, mapOutline, navigateOutline });
     const destroyRef = inject(DestroyRef);
     this.search.valueChanges
       .pipe(
@@ -250,11 +255,12 @@ export class RoutesPage {
   }
 
   open(route: Pick<ExploreRoute, 'id' | 'routeCode' | 'publicName'>): void {
-    void this.saved.rememberRoute(route.id, `${route.routeCode} · ${route.publicName}`).catch(() => this.notice.set('Recent searches could not be saved.'));
+    void this.saved.rememberRoute(route.id, this.recentRouteLabel(`${route.routeCode} · ${route.publicName}`)).catch(() => this.notice.set('Recent searches could not be saved.'));
     void this.router.navigate(['/tabs/map'], { queryParams: { route: route.id } });
   }
 
   protected selectMode(mode: string | number | null | undefined): void {
+    if (mode === this.scope().mode) return;
     this.locationGeneration++;
     this.locating.set(false);
     this.locationError.set('');
@@ -267,7 +273,15 @@ export class RoutesPage {
       this.scope.set({ mode: 'city', cityId: '' });
       this.cancelList();
       void this.loadCities();
+    } else if (mode === 'viewport') {
+      // As with Nearby/City, wait for an explicit valid selection before issuing a query.
+      this.scope.set({ mode: 'viewport', west: NaN, south: NaN, east: NaN, north: NaN });
+      this.cancelList();
     }
+  }
+
+  protected chooseMapArea(): void {
+    void this.router.navigate(['/tabs/map']);
   }
 
   protected async useLocation(): Promise<void> {
@@ -288,7 +302,9 @@ export class RoutesPage {
   protected readonly scopeReady = computed(() => {
     const scope = this.scope();
     return scope.mode === 'nearby' ? Number.isFinite(scope.lat) && Number.isFinite(scope.lng) :
-      scope.mode === 'city' ? !!scope.cityId : true;
+      scope.mode === 'city' ? !!scope.cityId :
+      scope.mode === 'viewport' ? validViewport([scope.west, scope.south, scope.east, scope.north]) &&
+        scope.east - scope.west <= 2 && scope.north - scope.south <= 2 : true;
   });
   protected readonly cityId = computed(() => {
     const scope = this.scope();
@@ -381,6 +397,14 @@ export class RoutesPage {
 
   protected signInForSearch(): void {
     void this.continuation.requestSignIn({ target: 'routes', action: 'place-search', query: this.search.value.trim() });
+  }
+
+  protected recentRouteLabel(label: string): string {
+    const separator = label.indexOf(' · ');
+    if (separator < 0) return label;
+    const code = label.slice(0, separator).trim();
+    const name = label.slice(separator + 3).trim();
+    return name.toLowerCase() === code.toLowerCase() ? code : label;
   }
 
   protected openRecentRoute(routeId: string): void {

@@ -15,9 +15,10 @@ export class RouteListItemComponent {
   readonly selected = output<ExploreRoute>();
 
   protected readonly endpoints = computed(() => {
-    const [first, ...rest] = this.route().directions;
-    if (!first) return null;
-    const summary = `${first.originName} – ${first.destinationName}`;
-    return rest.length ? `${summary} · ${this.route().directions.length} directions` : summary;
+    const [first] = this.route().directions;
+    return first ? `${first.originName} – ${first.destinationName}` : null;
   });
+
+  protected readonly nameIsCode = computed(() =>
+    this.route().publicName.trim().toLowerCase() === this.route().routeCode.trim().toLowerCase());
 }

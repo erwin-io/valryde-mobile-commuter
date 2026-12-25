@@ -41,3 +41,14 @@
 .destination-heading p { color: var(--valryde-muted); margin: 0; font-size: 13px; }
 .destination-heading h2 { margin: 4px 0; font-size: 21px; font-weight: 700; }
 .preferred-action { margin-inline: 16px; min-height: 44px; }
+
+.direction-endpoints { list-style: none; padding: 0; margin: 10px 16px 16px; }
+.direction-endpoints li { position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 8px; padding-block: 4px; }
+.direction-endpoints li:first-child::before {
+  content: ""; position: absolute; width: 2px; background: var(--valryde-border);
+  left: 11px; top: 16px; bottom: -16px;
+}
+.endpoint-marker { position: relative; display: grid; place-items: center; width: 24px; height: 24px; color: var(--valryde-muted); background: var(--valryde-surface); }
+.endpoint-marker ion-icon { font-size: 19px; }
+.direction-endpoints p { margin: 0; color: var(--valryde-muted); font-size: 12px; line-height: 1.3; }
+.direction-endpoints h3 { font-size: 15px; line-height: 1.35; margin: 2px 0 0; overflow-wrap: anywhere; }
