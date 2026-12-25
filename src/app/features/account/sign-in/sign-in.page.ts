@@ -1,6 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { IonBackButton } from '@ionic/angular/ion-back-button';
 import { IonButton } from '@ionic/angular/ion-button';
 import { IonButtons } from '@ionic/angular/ion-buttons';
@@ -18,7 +18,8 @@ import { GoogleSignInButton } from '../google-sign-in-button/google-sign-in-butt
 import { AuthApiService } from '../../../core/auth/auth-api.service';
 import { apiErrorCode, authErrorMessage } from '../../../core/auth/auth-errors';
 import { SessionService } from '../../../core/auth/session.service';
-import { trimmed } from '../auth-form';
+import { createResendCooldown, trimmed } from '../auth-form';
+import { AuthContinuationService } from '../auth-continuation.service';
 
 @Component({
   selector: 'app-sign-in-page',
@@ -44,7 +45,7 @@ import { trimmed } from '../auth-form';
 export class SignInPage {
   private readonly session = inject(SessionService);
   private readonly api = inject(AuthApiService);
-  private readonly router = inject(Router);
+  protected readonly continuation = inject(AuthContinuationService);
 
   readonly form = new FormGroup({
     email: new FormControl('', {
@@ -59,22 +60,30 @@ export class SignInPage {
   readonly error = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
   readonly unverified = signal(false);
+  protected readonly resendCooldown = createResendCooldown();
   private unverifiedEmail: string | null = null;
 
   async continueWithGoogle(): Promise<void> {
     if (!this.google.available || this.busy()) return;
+    const attempt = this.continuation.beginAttempt();
+    if (attempt === null) return;
+    const isCurrent = () => this.continuation.isAttemptCurrent(attempt);
     this.busy.set(true);
     this.googleBusy.set(true);
     this.error.set(null);
     this.notice.set(null);
     try {
-      if (await this.session.signInWithGoogle(() => this.google.requestIdToken())) {
+      if (
+        (await this.session.signInWithGoogle(() => this.google.requestIdToken(), isCurrent)) &&
+        isCurrent()
+      ) {
         this.form.reset();
-        await this.router.navigate(['/tabs/account'], { replaceUrl: true });
+        await this.continuation.completeSignIn(attempt);
       }
     } catch (error) {
-      this.error.set(googleSignInError(error));
+      if (isCurrent()) this.error.set(googleSignInError(error));
     } finally {
+      this.continuation.endAttempt(attempt);
       this.googleBusy.set(false);
       this.busy.set(false);
     }
@@ -85,17 +94,28 @@ export class SignInPage {
       this.form.markAllAsTouched();
       return;
     }
+    const attempt = this.continuation.beginAttempt();
+    if (attempt === null) return;
+    const isCurrent = () => this.continuation.isAttemptCurrent(attempt);
     const { email, password } = this.form.getRawValue();
+    const generation = this.session.sessionGeneration();
     this.busy.set(true);
     this.error.set(null);
     this.notice.set(null);
     this.unverified.set(false);
     this.unverifiedEmail = null;
     try {
-      await this.session.signIn(trimmed(email), password);
+      await this.session.signIn(trimmed(email), password, isCurrent);
+      if (
+        !isCurrent() ||
+        generation !== this.session.sessionGeneration() ||
+        this.session.status() !== 'signed-in'
+      )
+        return;
       this.form.reset();
-      await this.router.navigate(['/tabs/account'], { replaceUrl: true });
+      await this.continuation.completeSignIn(attempt);
     } catch (error) {
+      if (!isCurrent()) return;
       const code = apiErrorCode(error);
       this.unverified.set(code === 'EMAIL_NOT_VERIFIED');
       this.unverifiedEmail = this.unverified() ? trimmed(email) : null;
@@ -106,6 +126,7 @@ export class SignInPage {
           : authErrorMessage(error),
       );
     } finally {
+      this.continuation.endAttempt(attempt);
       this.busy.set(false);
     }
   }
@@ -118,7 +139,13 @@ export class SignInPage {
   }
 
   async resend(): Promise<void> {
-    if (this.busy() || !this.unverifiedEmail || !this.pendingAddressMatches()) return;
+    if (
+      this.busy() ||
+      this.resendCooldown.remaining() ||
+      !this.unverifiedEmail ||
+      !this.pendingAddressMatches()
+    )
+      return;
     const email = this.unverifiedEmail;
     this.busy.set(true);
     this.error.set(null);
@@ -127,6 +154,7 @@ export class SignInPage {
       await firstValueFrom(this.api.resendVerification(email));
       // The API answers generically (enumeration-resistant); so do we.
       this.notice.set('If the address needs verifying, a new email is on its way.');
+      this.resendCooldown.start();
     } catch (error) {
       this.error.set(authErrorMessage(error));
     } finally {

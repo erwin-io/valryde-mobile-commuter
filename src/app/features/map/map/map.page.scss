@@ -1,39 +1,70 @@
-
-    .recenter {
-      top: calc(var(--ion-safe-area-top, 0px) + 72px);
-      right: 16px;
-    }
-    .perspective {
-      top: calc(var(--ion-safe-area-top, 0px) + 132px);
-      right: 16px;
-    }
-    ion-fab-button { --box-shadow: 0 2px 10px #17211d26; }
-    .tracking-card { margin: 6px 16px 20px; padding: 12px; border: 1px solid var(--valryde-border); border-radius: 12px; background: var(--valryde-surface); }
-    .tracking-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .tracking-title h2 { margin: 0; font-size: 17px; font-weight: 600; }
-    .tracking-card ion-note { display: block; padding-block: 8px; color: var(--valryde-muted); }
-    .tracking-card ion-button { min-height: 44px; text-transform: none; }
-    .tracking-card ion-list { background: transparent; }
-    .selected-details { background: var(--valryde-background) !important; border-radius: 8px; }
-    .selected-details ion-item { --background: transparent; --padding-start: 10px; --inner-padding-end: 8px; }
-    .selected-details ion-item ion-icon[slot='start'] { margin-inline-end: 10px; }
-    .selected-details ion-button { min-width: 44px; }
-    .vehicle-swatch { display: inline-block; width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--valryde-muted); flex-shrink: 0; vertical-align: middle; }
-
-    .map-search {
-      position: absolute;
-      z-index: 2;
-      top: calc(var(--ion-safe-area-top, 0px) + 12px);
-      left: 16px;
-      right: 16px;
-    }
-    .map-search ion-button {
-      --background: var(--valryde-surface);
-      --color: var(--valryde-text);
-      --box-shadow: 0 2px 12px #17211d1a;
-      min-height: 48px;
-      --border-radius: 12px;
-      margin: 0;
-      text-transform: none;
-      font-weight: 500;
-    }
+.map-search {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--ion-safe-area-top, 0px) + 12px);
+  left: 16px;
+  right: 16px;
+}
+.map-search ion-button {
+  --background: var(--valryde-surface);
+  --color: var(--valryde-text);
+  --box-shadow: 0 2px 12px #17211d24;
+  min-height: 48px;
+  --border-radius: 24px;
+  margin: 0;
+  text-transform: none;
+  font-weight: 500;
+  font-size: 15px;
+}
+.map-search ion-button::part(native) { justify-content: space-between; }
+.recenter, .perspective { right: 16px; }
+.recenter { top: calc(var(--ion-safe-area-top, 0px) + 72px); }
+.perspective { top: calc(var(--ion-safe-area-top, 0px) + 126px); }
+ion-fab-button { width: 46px; height: 46px; --box-shadow: 0 2px 10px #17211d26; }
+/* Native Ionic sheet stays above the tab bar. At lower breakpoints its backdrop
+ * allows map gestures; the handle exposes a native expand/collapse affordance. */
+.map-sheet {
+  bottom: calc(56px + var(--ion-safe-area-bottom, 0px));
+  height: auto;
+  --border-radius: 20px 20px 0 0;
+  --box-shadow: 0 -3px 20px #17211d1a;
+  --background: var(--valryde-surface);
+}
+.nearby-sheet ion-toolbar { --background: var(--valryde-surface); padding-top: 8px; }
+.nearby-sheet ion-title { padding-inline: 16px; font-weight: 650; font-size: 17px; }
+.nearby-sheet ion-content { --background: var(--valryde-surface); --padding-bottom: 12px; }
+.nearby-summary { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 16px 6px; font-size: 13px; color: var(--valryde-muted); }
+.nearby-summary ion-note { white-space: nowrap; color: var(--valryde-muted); }
+.nearby-actions { padding: 0 12px 6px; display: flex; gap: 4px; flex-wrap: wrap; }
+.nearby-actions ion-button { min-height: 44px; --border-radius: 18px; --padding-start: 10px; --padding-end: 10px; text-transform: none; }
+.nearby-list { background: transparent; padding: 0 12px; }
+.nearby-list ion-item { --background: var(--valryde-background); --border-radius: 12px; --padding-start: 12px; --inner-padding-end: 8px; margin-block: 6px; min-height: 56px; }
+.nearby-list ion-label h3 { margin-bottom: 3px; font-size: 15px; font-weight: 600; }
+.nearby-list ion-label p { font-size: 12px; }
+.nearby-list ion-note { white-space: nowrap; font-size: 12px; color: var(--valryde-muted); }
+.nearby-state { padding: 12px 16px; display: flex; align-items: center; gap: 8px; color: var(--valryde-muted); font-size: 14px; }
+.nearby-state p { margin: 0; flex: 1; }
+.browse-button { margin: 0 12px; min-height: 44px; text-transform: none; }
+.nearby-disclaimer { display: block; padding: 4px 16px; font-size: 12px; color: var(--valryde-muted); }
+.place-preview { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--valryde-border); }
+.place-preview > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.place-preview p { margin: 3px 0 0; font-size: 12px; color: var(--valryde-muted); }
+.place-preview ion-button { min-width: 44px; }
+.tracking-card { margin: 8px 16px 16px; border-top: 1px solid var(--valryde-border); padding-top: 12px; background: var(--valryde-surface); }
+.tracking-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tracking-title h2 { margin: 0; font-size: 17px; font-weight: 650; }
+.tracking-card ion-note { display: block; padding-block: 8px; color: var(--valryde-muted); }
+.tracking-card ion-button { min-height: 44px; text-transform: none; }
+.tracking-card ion-list { background: transparent; }
+.selected-details { border-radius: 14px; padding: 10px; background: var(--valryde-background); }
+.selected-heading { display: flex; align-items: center; gap: 10px; }
+.selected-heading > div { flex: 1; min-width: 0; }
+.selected-heading h3 { margin: 0; font-weight: 650; font-size: 17px; overflow-wrap: anywhere; }
+.selected-heading p { margin: 2px 0; font-size: 13px; color: var(--valryde-muted); }
+.selected-heading ion-button { min-width: 44px; }
+.vehicle-facts { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 8px; }
+.vehicle-facts > div { display: flex; gap: 4px; flex-direction: column; overflow-wrap: anywhere; }
+.vehicle-facts span { font-size: 12px; color: var(--valryde-muted); }
+.vehicle-facts strong { font-size: 14px; font-weight: 600; }
+.vehicle-list-title { color: var(--valryde-muted); margin-top: 12px; font-size: 13px; font-weight: 600; }
+.vehicle-swatch { display: inline-block; width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--valryde-muted); flex-shrink: 0; vertical-align: middle; }

@@ -55,6 +55,9 @@
             @if (favoriteNotice(); as notice) {
               <ion-note class="note" role="status">{{ notice }}</ion-note>
             }
+            @if (direction(); as activeDirection) {
+              <div class="destination-heading"><p>Heading to</p><h2>{{ activeDirection.destinationName }}</h2></div>
+            }
             @if (r.description) {
               <p class="description">{{ r.description }}</p>
             }
@@ -78,6 +81,9 @@
                     </ion-segment-button>
                   }
                 </ion-segment>
+              }
+              @if (canUpdateFavoriteDirection()) {
+                <ion-button class="preferred-action" fill="outline" size="small" (click)="savePreferredDirection()">Save as preferred direction</ion-button>
               }
               <ng-content />
               @if (direction(); as d) {

@@ -78,9 +78,13 @@ export class AccountPage {
       this.name.markAsTouched();
       return;
     }
+    const generation = this.session.sessionGeneration();
     this.busy.set(true);
     try {
-      this.session.setUser(await firstValueFrom(this.api.updateProfile(value)));
+      const updated = await firstValueFrom(this.api.updateProfile(value));
+      if (generation !== this.session.sessionGeneration() || this.session.status() !== 'signed-in')
+        return;
+      this.session.setUser(updated);
       this.editingName.set(false);
       this.message.set('Name updated.');
     } catch (error) {
@@ -92,6 +96,8 @@ export class AccountPage {
 
   async signOut(): Promise<void> {
     this.message.set(null);
+    this.editingName.set(false);
+    this.name.reset();
     await this.session.signOut();
   }
 }

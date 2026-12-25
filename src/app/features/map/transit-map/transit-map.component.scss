@@ -10,7 +10,14 @@
       inset: 0;
     }
     :host ::ng-deep .maplibregl-ctrl-top-left { top: calc(var(--ion-safe-area-top, 0px) + 68px); max-width: calc(100% - 84px); }
-    :host ::ng-deep .maplibregl-ctrl-attrib.maplibregl-compact-show { box-sizing: border-box; max-width: calc(100vw - 100px); white-space: normal; overflow-wrap: anywhere; }
+    /* Preserve MapLibre's supported compact disclosure and all map credits.
+       Keep the provider text visible initially, but wrap it in a small block. */
+    :host ::ng-deep .maplibregl-ctrl-attrib.maplibregl-compact-show {
+      box-sizing: border-box; max-width: min(195px, calc(100vw - 100px)); white-space: normal; overflow-wrap: anywhere;
+      font-size: 11px; line-height: 15px; padding: 4px 8px 4px 48px; min-height: 44px;
+    }
+    :host ::ng-deep .maplibregl-ctrl-attrib-button { min-width: 44px; min-height: 44px; background-repeat: no-repeat; background-position: center; }
+    :host ::ng-deep .maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) { min-width: 44px; min-height: 44px; }
     .map-overlay {
       position: absolute;
       inset: 0;

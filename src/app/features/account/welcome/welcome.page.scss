@@ -1,0 +1,141 @@
+ion-content {
+  --background: var(--valryde-surface);
+}
+
+.welcome {
+  box-sizing: border-box;
+  min-height: 100%;
+  width: 100%;
+  max-width: 480px;
+  margin-inline: auto;
+  padding: calc(24px + var(--ion-safe-area-top, 0px)) 24px
+    calc(24px + var(--ion-safe-area-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 24px;
+  color: var(--valryde-text);
+}
+
+.welcome-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--valryde-primary);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+}
+
+.welcome-brand ion-icon {
+  font-size: 24px;
+}
+
+.welcome-illustration {
+  position: relative;
+  isolation: isolate;
+  min-height: 132px;
+  flex: 1 0 132px;
+  max-height: 220px;
+  border-radius: 28px;
+  overflow: hidden;
+  background: var(--valryde-background);
+  display: grid;
+  place-items: center;
+  color: var(--valryde-primary);
+}
+
+.route-line {
+  position: absolute;
+  inset: 21% 20%;
+  border: 3px dashed var(--valryde-border);
+  border-radius: 60% 12% 50% 15%;
+  transform: rotate(-12deg);
+}
+
+.map-icon {
+  font-size: 88px;
+  opacity: 0.24;
+  transform: translate(-10px, 0);
+}
+
+.pin-icon {
+  position: absolute;
+  font-size: 40px;
+  right: 22%;
+  top: 12%;
+}
+
+.vehicle {
+  position: absolute;
+  left: 22%;
+  bottom: 18%;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 18px;
+  background: var(--valryde-primary);
+  color: var(--ion-color-primary-contrast);
+}
+
+.vehicle ion-icon {
+  font-size: 30px;
+}
+
+.eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--valryde-primary);
+}
+
+.welcome-copy h1 {
+  margin: 8px 0 12px;
+  font-size: clamp(30px, 8vw, 38px);
+  line-height: 1.12;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+}
+
+.welcome-copy p,
+.welcome-actions p {
+  margin: 0;
+  color: var(--valryde-muted);
+  line-height: 1.5;
+}
+
+.welcome-actions {
+  display: grid;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.welcome-actions ion-button {
+  min-height: 48px;
+  margin: 0;
+  --border-radius: 14px;
+  font-size: 15px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.welcome-actions p {
+  text-align: center;
+  font-size: 13px;
+}
+
+.restoring {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--valryde-muted);
+  font-size: 13px;
+}
+
+.restoring ion-spinner {
+  width: 20px;
+  height: 20px;
+}

@@ -3,6 +3,11 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
 import { AlertController } from '@ionic/angular/alert-controller';
+import { of } from 'rxjs';
+import type { SelectedPlace } from '../../routes/place-selection';
+import { TransitNavigationIntentService } from '../../routes/transit-navigation-intent.service';
+import { TransitExploreService } from '../../routes/transit-explore.service';
+import { AuthContinuationService } from '../../account/auth-continuation.service';
 import { ToastController } from '@ionic/angular/toast-controller';
 import { APP_CONFIG } from '../../../core/app-config';
 import { LocationResult, LocationService } from '../location.service';
@@ -20,6 +25,8 @@ class FakeTransitMap {
   readonly selectedVehicleId = input<string | null>(null);
   readonly vehicleSelected = output<string>();
   readonly routeLine = input<unknown>(null);
+  readonly selectedPlace = input<unknown>(null);
+  viewport = vi.fn(() => ({ west:123.8,south:10.2,east:123.95,north:10.4 }));
   readonly bottomInset = input(0);
   readonly active = input(true);
   readonly perspective = input(false);
@@ -51,9 +58,15 @@ describe('MapPage recenter', () => {
     const alerts = { create: vi.fn().mockResolvedValue(alert) };
     const toasts = { create: vi.fn().mockResolvedValue(toast) };
 
+    const explore = { explore: vi.fn(() => of({ routes: [], pagination: { page: 1, pageSize: 6, total: 0,totalPages: 0 } })) };
+    const continuation = { requestSignIn: vi.fn(), take: vi.fn() };
+    const navigationIntent = { takePlace: vi.fn<() => SelectedPlace | null>(() => null), explore: vi.fn() };
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
+        { provide: TransitExploreService, useValue: explore },
+        { provide: AuthContinuationService, useValue: continuation },
+        { provide: TransitNavigationIntentService, useValue: navigationIntent },
         { provide: LocationService, useValue: location },
         { provide: AlertController, useValue: alerts },
         { provide: ToastController, useValue: toasts },
@@ -72,7 +85,7 @@ describe('MapPage recenter', () => {
     await fixture.whenStable();
     location.locate.mockClear();
     const map = () => fixture.debugElement.query(By.directive(FakeTransitMap)).componentInstance as FakeTransitMap;
-    return { fixture, page: fixture.componentInstance, location, alerts, toasts, watcher, map };
+    return { fixture, page: fixture.componentInstance, location, alerts, toasts, watcher, map, explore, continuation, navigationIntent };
   }
 
   it('explains before prompting and does not locate when the user declines', async () => {
@@ -165,9 +178,10 @@ describe('MapPage recenter', () => {
   describe('follow mode', () => {
     const located = { granted: true, result: { kind: 'located', position: [123.89, 10.31] } as LocationResult };
 
-    it('a launch-time locate with prior permission centers once but does not start following', async () => {
+    it('does not locate or start a watch on launch even with prior permission', async () => {
       const { page, location } = await setup(located);
       expect(page.following()).toBe(false);
+      expect(location.locate).not.toHaveBeenCalled();
       expect(location.watch).not.toHaveBeenCalled();
     });
 
@@ -284,6 +298,67 @@ describe('MapPage recenter', () => {
     expect(map().perspective()).toBe(true);
     expect(pitchAria('aria-label')).toBe('Use 2D map');
     expect(pitchAria('aria-pressed')).toBe('true');
+  });
+
+  it('uses default map-center public summaries, not GPS, and queries viewport only on explicit action', async () => {
+    const { page, explore, map } = await setup({ granted: false, result: {kind:'denied'} });
+    expect(explore.explore).toHaveBeenCalledWith({ mode:'nearby',lng:121,lat:14.6,radiusM:1500,page:1,pageSize:6 });
+    map().userPanned.emit();
+    expect(explore.explore).toHaveBeenCalledTimes(1);
+    (page as unknown as {searchMapArea():void}).searchMapArea();
+    expect(explore.explore).toHaveBeenLastCalledWith({mode:'viewport',west:123.8,south:10.2,east:123.95,north:10.4,page:1,pageSize:6});
+  });
+
+  it('does not fetch current-position summaries if user declines one-time location sharing', async () => {
+    const {page, location, explore} = await setup({granted:false,result:{kind:'denied'},alertRole:'cancel'});
+    await (page as unknown as {searchNearMe():Promise<void>}).searchNearMe();
+    expect(location.locate).not.toHaveBeenCalled();
+    expect(explore.explore).toHaveBeenCalledTimes(1);
+  });
+
+  it('queries official nearby routes once after explicit foreground consent without starting live tracking', async () => {
+    const {page, location, explore} = await setup({granted:false,result:{kind:'located',position:[123.91,10.31]},alertRole:'confirm'});
+    await (page as unknown as {searchNearMe():Promise<void>}).searchNearMe();
+    expect(explore.explore).toHaveBeenLastCalledWith({mode:'nearby',lng:123.91,lat:10.31,radiusM:1500,page:1,pageSize:6});
+    expect(explore.explore).toHaveBeenCalledTimes(2);
+    expect(location.locate).toHaveBeenCalledOnce();
+    expect(location.watch).not.toHaveBeenCalled();
+    expect(page.shareNearby()).toBe(false);
+  });
+
+  it('moves public nearby scope between tabs in memory without coordinate query parameters', async () => {
+    const {page, navigationIntent} = await setup({granted:false,result:{kind:'denied'}});
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    (page as unknown as {browseNearby():void}).browseNearby();
+    expect(navigationIntent.explore).toHaveBeenCalledWith({mode:'nearby',lng:121,lat:14.6,radiusM:1500});
+    expect(navigate).toHaveBeenCalledWith(['/tabs/routes']);
+  });
+
+  it('consumes selected place and viewport only from an in-memory navigation handoff', async () => {
+    const {page, navigationIntent, map, fixture} = await setup({granted:false,result:{kind:'denied'}});
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    navigationIntent.takePlace.mockReturnValueOnce({position:[123.92,10.32],label:'Saved place',viewport:[123.91,10.31,123.93,10.33]});
+    page.ionViewWillEnter();
+    await fixture.whenStable();
+    expect(map().selectedPlace()).toEqual({position:[123.92,10.32],label:'Saved place',bounds:{west:123.91,south:10.31,east:123.93,north:10.33}});
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('does not create overlapping consent prompts or honor a stale prompt after leaving the tab', async () => {
+    const {page, alerts, location, explore} = await setup({granted:false,result:{kind:'located',position:[123.91,10.31]}});
+    let finish!: (value: {role:string}) => void;
+    alerts.create.mockResolvedValueOnce({present:vi.fn(),onDidDismiss:()=>new Promise(resolve=>finish=resolve)});
+    const near=page as unknown as {searchNearMe():Promise<void>};
+    const pending=near.searchNearMe();
+    await vi.waitFor(()=>expect(typeof finish).toBe('function'));
+    await near.searchNearMe();
+    expect(alerts.create).toHaveBeenCalledOnce();
+    page.ionViewWillLeave();
+    page.ionViewWillEnter();
+    finish({role:'confirm'});
+    await pending;
+    expect(location.locate).not.toHaveBeenCalled();
+    expect(explore.explore).toHaveBeenCalledTimes(1);
   });
 
   describe('route sheet across tabs', () => {

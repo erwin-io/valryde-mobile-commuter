@@ -14,20 +14,25 @@ import { flagOutline, locateOutline, locationOutline, radioButtonOnOutline, sear
 import { Subscription } from 'rxjs';
 import { failureCopy, toApiFailure } from '../../../core/api-failure';
 import { SessionService } from '../../../core/auth/session.service';
-import { LngLat, LocationService } from '../../map/location.service';
+import { LocationService } from '../../map/location.service';
 import { StatePanelComponent } from '../../../shared/state-panel/state-panel.component';
 import { RouteBadgeComponent } from '../route-badge/route-badge.component';
 import { DirectRouteCandidate, Place, TripPlannerService } from '../trip-planner.service';
 
-type Endpoint = 'origin' | 'destination';
-type Selection = { label: string; position: LngLat; attribution?: string };
+import { AuthContinuationService } from '../../account/auth-continuation.service';
+import { JourneyDraftService, JourneyEndpoint as Endpoint } from '../journey-draft.service';
+import { PlaceAutocompleteService } from '../place-autocomplete.service';
+import { SelectedPlace as Selection, selectedPlace, isPhilippinePlace, isPhilippinePosition } from '../place-selection';
+import { PlacePickerComponent } from '../place-picker/place-picker.component';
+import { SavedPlacesService } from '../../favorites/saved-places.service';
 
 @Component({
   selector: 'app-trip-planner',
   imports: [
     IonButton, IonIcon, IonItem, IonLabel, IonList, IonListHeader, IonNote, IonSearchbar, IonSpinner,
-    RouteBadgeComponent, StatePanelComponent,
+    RouteBadgeComponent, StatePanelComponent, PlacePickerComponent,
   ],
+  providers: [PlaceAutocompleteService],
   templateUrl: './trip-planner.component.html',
   styleUrl: './trip-planner.component.scss',
 })
@@ -36,17 +41,23 @@ export class TripPlannerComponent {
   private readonly service = inject(TripPlannerService);
   private readonly location = inject(LocationService);
   private readonly router = inject(Router);
+  private readonly draft = inject(JourneyDraftService);
+  private readonly autocomplete = inject(PlaceAutocompleteService);
+  private readonly continuation = inject(AuthContinuationService);
+  protected readonly saved = inject(SavedPlacesService);
+  protected readonly picking = signal(false);
+  protected readonly pinInitial = signal<Selection | null>(null);
 
   readonly browse = output<void>();
-  readonly field = signal<Endpoint | null>('origin');
-  readonly origin = signal<Selection | null>(null);
-  readonly destination = signal<Selection | null>(null);
+  readonly field = signal<Endpoint | null>(!this.draft.origin() ? 'origin' : !this.draft.destination() ? 'destination' : null);
+  readonly origin = this.draft.origin;
+  readonly destination = this.draft.destination;
   readonly query = signal('');
-  readonly places = signal<Place[]>([]);
-  readonly placeAttribution = signal('');
-  readonly searching = signal(false);
-  readonly searchFinished = signal(false);
-  readonly searchError = signal('');
+  readonly places = this.autocomplete.results;
+  readonly placeAttribution = this.autocomplete.attribution;
+  readonly searching = this.autocomplete.busy;
+  readonly searchFinished = this.autocomplete.finished;
+  readonly searchError = this.autocomplete.error;
   readonly locating = signal(false);
   readonly locationError = signal('');
   readonly discovering = signal(false);
@@ -57,27 +68,40 @@ export class TripPlannerComponent {
     !!this.field() && this.session.status() === 'signed-in' && this.query().trim().length >= 2 && !this.searching(),
   );
   readonly canDiscover = computed(() =>
-    this.session.status() === 'signed-in' && !!this.origin() && !!this.destination() &&
+    !!this.origin() && !!this.destination() &&
     !this.discovering() && !this.locating(),
   );
   readonly attribution = computed(() =>
     this.placeAttribution() || this.origin()?.attribution || this.destination()?.attribution || '',
   );
 
-  private searchRequest?: Subscription;
   private discoveryRequest?: Subscription;
   private locationGeneration = 0;
 
   constructor() {
     addIcons({ flagOutline, locateOutline, locationOutline, radioButtonOnOutline, searchOutline });
     inject(DestroyRef).onDestroy(() => this.cancelPending());
-    // A tab can be retained by Ionic. Never leave previous account's trip state visible on sign-out.
+    void this.saved.load();
+    // Guest coordinate planning is public; an actual sign-out still clears previous account state.
+    let previous = this.session.status();
+    let previousUser = this.session.user?.()?.id;
     effect(() => {
-      if (this.session.status() !== 'signed-in') untracked(() => this.reset());
+      const status = this.session.status();
+      const user = this.session.user?.()?.id;
+      if (previous === 'signed-in' && (status !== 'signed-in' || previousUser !== user)) untracked(() => this.reset());
+      previous = status;
+      previousUser = user;
+      const resume = this.draft.resumeAddress();
+      if (resume && status === 'signed-in') untracked(() => {
+        this.draft.resumeAddress.set(null);
+        this.chooseField(resume.field);
+        this.updateQuery(resume.query);
+      });
     });
   }
 
   chooseField(field: Endpoint): void {
+    this.picking.set(false);
     this.clearSearch();
     this.cancelLocation();
     this.clearDiscovery();
@@ -90,47 +114,32 @@ export class TripPlannerComponent {
     this.clearSearch();
     this.cancelLocation();
     this.query.set((value ?? '').slice(0, 120));
+    this.autocomplete.schedule(this.query(), this.session.status() === 'signed-in');
   }
 
   searchPlaces(): void {
     if (!this.canSearch()) return;
-    const query = this.query().trim();
     this.cancelLocation();
-    this.clearSearch();
-    this.query.set(query);
-    this.searching.set(true);
-    this.searchRequest = this.service.search(query).subscribe({
-      next: result => {
-        this.places.set(result.places.filter(isPhilippinePlace));
-        this.placeAttribution.set(result.attribution);
-        this.searchFinished.set(true);
-        this.searching.set(false);
-      },
-      error: error => {
-        this.searching.set(false);
-        const failure = toApiFailure(error);
-        this.searchError.set(failure.kind === 'unavailable'
-          ? 'Place search is temporarily unavailable. Try again later or browse official routes.'
-          : failureCopy(failure).body);
-      },
-    });
+    this.autocomplete.search(this.query(), this.session.status() === 'signed-in');
   }
 
   selectPlace(place: Place): void {
     const field = this.field();
     if (!field || !isPhilippinePlace(place)) return;
-    this.select(field, { label: place.label, position: [place.lng, place.lat], attribution: this.placeAttribution() });
+    const selected = selectedPlace(place, this.placeAttribution());
+    void this.saved.rememberPlace(selected).catch(() => undefined);
+    this.select(field, selected);
     this.chooseNextField();
   }
 
   async useCurrentLocation(): Promise<void> {
-    if (this.field() !== 'origin' || this.locating() || this.session.status() !== 'signed-in') return;
+    if (this.field() !== 'origin' || this.locating()) return;
     this.clearSearch();
     const generation = ++this.locationGeneration;
     this.locating.set(true);
     this.locationError.set('');
     const result = await this.location.locate().catch(() => ({ kind: 'unavailable' } as const));
-    if (generation !== this.locationGeneration || this.session.status() !== 'signed-in') return;
+    if (generation !== this.locationGeneration) return;
     this.locating.set(false);
     if (result.kind === 'located' && isPhilippinePosition(result.position)) {
       this.select('origin', { label: 'Your current location', position: result.position });
@@ -148,6 +157,7 @@ export class TripPlannerComponent {
     if (!origin || !destination || !this.canDiscover()) return;
     this.clearDiscovery();
     this.clearSearch();
+    this.picking.set(false);
     this.field.set(null);
     this.discovering.set(true);
     this.discoveryRequest = this.service.discover(origin.position, destination.position).subscribe({
@@ -169,7 +179,44 @@ export class TripPlannerComponent {
     });
   }
 
-  signIn(): void { void this.router.navigate(['/tabs/account/sign-in']); }
+  signIn(): void {
+    void this.continuation.requestSignIn({ target: 'routes', action: 'trip-address', field: this.field() ?? 'origin', query: this.query() });
+  }
+
+  swap(): void {
+    this.cancelPending();
+    const origin = this.origin();
+    this.origin.set(this.destination());
+    this.destination.set(origin);
+    this.chooseNextField();
+  }
+
+  openPicker(): void {
+    const field = this.field();
+    if (!field) return;
+    this.clearSearch();
+    this.cancelLocation();
+    this.pinInitial.set(this[field]());
+    this.picking.set(true);
+  }
+
+  confirmPin(place: Selection): void {
+    const field = this.field();
+    if (!field || !isPhilippinePosition(place.position)) return;
+    this.select(field, place);
+    void this.saved.rememberPlace(place).catch(() => undefined);
+    this.picking.set(false);
+    this.chooseNextField();
+  }
+
+  cancelPicker(): void { this.picking.set(false); }
+
+  useSaved(place: Selection): void {
+    const field = this.field();
+    if (!field) return;
+    this.select(field, place);
+    this.chooseNextField();
+  }
 
   /** Distances describe proximity to the official route, not a routing engine's walking path. */
   protected distance(meters: number): string {
@@ -187,14 +234,7 @@ export class TripPlannerComponent {
     this.field.set(!this.origin() ? 'origin' : !this.destination() ? 'destination' : null);
   }
 
-  private clearSearch(): void {
-    this.searchRequest?.unsubscribe();
-    this.searching.set(false);
-    this.searchFinished.set(false);
-    this.searchError.set('');
-    this.places.set([]);
-    this.placeAttribution.set('');
-  }
+  private clearSearch(): void { this.autocomplete.clear(); }
 
   private clearDiscovery(): void {
     this.discoveryRequest?.unsubscribe();
@@ -209,7 +249,16 @@ export class TripPlannerComponent {
     this.locating.set(false);
   }
 
+  /** Stop in-flight work if the Ionic tab is retained while another screen is visible. */
+  suspend(): void {
+    this.picking.set(false);
+    this.clearSearch();
+    this.cancelLocation();
+    if (this.discovering()) this.clearDiscovery();
+  }
+
   cancelPending(): void {
+    this.picking.set(false);
     this.clearSearch();
     this.clearDiscovery();
     this.cancelLocation();
@@ -223,13 +272,4 @@ export class TripPlannerComponent {
     this.locationError.set('');
     this.field.set('origin');
   }
-}
-
-function isPhilippinePosition([lng, lat]: LngLat): boolean {
-  return Number.isFinite(lng) && Number.isFinite(lat) && lng >= 116 && lng <= 127 && lat >= 4 && lat <= 21.5;
-}
-
-function isPhilippinePlace(place: Place): boolean {
-  return typeof place.id === 'string' && typeof place.label === 'string' && typeof place.name === 'string' &&
-    isPhilippinePosition([place.lng, place.lat]);
 }

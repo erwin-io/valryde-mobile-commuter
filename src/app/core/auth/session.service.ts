@@ -61,20 +61,28 @@ export class SessionService {
     }
   }
 
-  async signIn(email: string, password: string): Promise<void> {
+  async signIn(
+    email: string,
+    password: string,
+    isCurrent: () => boolean = () => true,
+  ): Promise<void> {
     const generation = this.generation;
-    await this.apply(await firstValueFrom(this.api.login(email, password)), generation);
+    if (!isCurrent()) return;
+    await this.apply(await firstValueFrom(this.api.login(email, password)), generation, isCurrent);
   }
 
-  async signInWithGoogle(requestIdToken: () => Promise<string | null>): Promise<boolean> {
-    if (this.googleInFlight) return false;
+  async signInWithGoogle(
+    requestIdToken: () => Promise<string | null>,
+    isCurrent: () => boolean = () => true,
+  ): Promise<boolean> {
+    if (this.googleInFlight || !isCurrent()) return false;
     this.googleInFlight = true;
     const generation = this.generation;
     try {
       const idToken = await requestIdToken();
-      if (idToken === null || generation !== this.generation) return false;
-      await this.apply(await firstValueFrom(this.api.googleLogin(idToken)), generation);
-      return generation === this.generation && this.status() === 'signed-in';
+      if (idToken === null || generation !== this.generation || !isCurrent()) return false;
+      await this.apply(await firstValueFrom(this.api.googleLogin(idToken)), generation, isCurrent);
+      return generation === this.generation && isCurrent() && this.status() === 'signed-in';
     } finally {
       this.googleInFlight = false;
     }
@@ -109,13 +117,17 @@ export class SessionService {
     // Queued behind any pending write, so this reads (and revokes) the token that was actually
     // stored. Both operations are best-effort: the in-memory session always ends, while a readable
     // token is still revoked even if native removal fails.
-    let token: string | null = null;
-    try {
-      token = await this.queue(() => this.store.read());
-    } catch {
-      // Still attempt removal below.
-    }
-    await this.queue(() => this.store.clear()).catch(() => undefined);
+    const token = await this.queue(async () => {
+      let existing: string | null = null;
+      try {
+        existing = await this.store.read();
+      } catch {
+        // Still attempt removal below.
+      }
+      // Read and clear are one ordered storage operation: a newer login cannot write between them.
+      await this.store.clear().catch(() => undefined);
+      return existing;
+    });
     if (token) await this.revoke(token);
   }
 
@@ -166,27 +178,53 @@ export class SessionService {
     await this.apply(bundle, generation);
   }
 
-  private async apply(bundle: TokenBundle, generation: number): Promise<void> {
-    if (generation !== this.generation) {
-      // Signed out while the request was in flight: never store it, and revoke the token the server just issued.
+  private async apply(
+    bundle: TokenBundle,
+    generation: number,
+    isCurrent: () => boolean = () => true,
+  ): Promise<void> {
+    if (generation !== this.generation || !isCurrent()) {
+      // An invalidated session or abandoned login must not store the token the server issued.
       await this.revoke(bundle.refreshToken);
       return;
     }
+    let persisted: boolean;
     try {
-      await this.queue(() => this.store.write(bundle.refreshToken));
+      persisted = await this.queue(async () => {
+        if (generation !== this.generation || !isCurrent()) return false;
+        await this.store.write(bundle.refreshToken);
+        if (generation === this.generation && !isCurrent()) {
+          // Cancelled during a slow secure-store write: clear before a newer queued write can run.
+          await this.store.clear().catch(() => undefined);
+          return false;
+        }
+        return true;
+      });
     } catch (error) {
       // A refresh is already rotated by the server at this point. Never claim a durable session
       // when its replacement token could not be stored, and revoke the newly issued token so it
       // cannot be stranded outside client control.
       await this.revoke(bundle.refreshToken);
-      if (generation === this.generation) {
+      if (generation === this.generation && isCurrent()) {
         this.invalidate(false);
         await this.queue(() => this.store.clear()).catch(() => undefined);
       }
       throw error;
     }
+    if (!persisted) {
+      await this.revoke(bundle.refreshToken);
+      return;
+    }
     // Signed out during the write: the queued sign-out read, revoked and cleared this token.
     if (generation !== this.generation) return;
+    if (!isCurrent()) {
+      // Cancellation may land after the queued operation. Do not clear a newer session's token.
+      await this.queue(async () => {
+        if ((await this.store.read()) === bundle.refreshToken) await this.store.clear();
+      }).catch(() => undefined);
+      await this.revoke(bundle.refreshToken);
+      return;
+    }
     this.accessToken = bundle.accessToken;
     this.accessExpiresAt = Date.now() + bundle.accessTokenExpiresIn * 1000;
     this.user.set(bundle.user);

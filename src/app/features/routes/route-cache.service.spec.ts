@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { CacheStorage, ROUTE_CACHE_LIMITS, ROUTE_CACHE_STORAGE, RouteCacheService } from './route-cache.service';
 import { direction, transitRoute } from './test-fixtures';
+import { exploreRoute } from './explore-test-fixtures';
 
 /** In-memory Storage stand-in; `quota` simulates a full WebView store. */
 function memoryStorage(quota = Infinity): CacheStorage & { data: Map<string, string> } {
@@ -40,7 +41,7 @@ describe('RouteCacheService', () => {
 
   it('expires entries after the maximum age', () => {
     cache.saveDetail(transitRoute());
-    cache.saveList({ routes: [transitRoute()], pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1 } });
+    cache.saveList({ routes: [exploreRoute()], pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1 } });
     now += ROUTE_CACHE_LIMITS.maxAgeMs + 1;
     expect(cache.detail('route-1')).toBeNull();
     expect(cache.list()).toBeNull();

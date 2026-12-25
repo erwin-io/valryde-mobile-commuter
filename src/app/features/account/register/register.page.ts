@@ -1,6 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { IonBackButton } from '@ionic/angular/ion-back-button';
 import { IonButton } from '@ionic/angular/ion-button';
 import { IonButtons } from '@ionic/angular/ion-buttons';
@@ -18,10 +18,12 @@ import { GOOGLE_SIGN_IN, googleSignInError } from '../../../core/auth/google-sig
 import { GoogleSignInButton } from '../google-sign-in-button/google-sign-in-button';
 import { AuthApiService } from '../../../core/auth/auth-api.service';
 import { authErrorMessage } from '../../../core/auth/auth-errors';
+import { AuthContinuationService } from '../auth-continuation.service';
 import { StatePanelComponent } from '../../../shared/state-panel/state-panel.component';
 import {
   EMAIL_ERROR,
   PASSWORD_ERROR,
+  createResendCooldown,
   displayNameValidators,
   emailValidators,
   matching,
@@ -52,7 +54,7 @@ import {
   styleUrl: '../account-layout.scss',
 })
 export class RegisterPage {
-  private readonly router = inject(Router);
+  protected readonly continuation = inject(AuthContinuationService);
   private readonly session = inject(SessionService);
   private readonly api = inject(AuthApiService);
 
@@ -73,21 +75,30 @@ export class RegisterPage {
   readonly error = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
   readonly sentTo = signal<string | null>(null);
+  protected readonly resendCooldown = createResendCooldown();
+  private submittedName = '';
 
   async continueWithGoogle(): Promise<void> {
     if (!this.google.available || this.busy()) return;
+    const attempt = this.continuation.beginAttempt();
+    if (attempt === null) return;
+    const isCurrent = () => this.continuation.isAttemptCurrent(attempt);
     this.busy.set(true);
     this.googleBusy.set(true);
     this.error.set(null);
     this.notice.set(null);
     try {
-      if (await this.session.signInWithGoogle(() => this.google.requestIdToken())) {
+      if (
+        (await this.session.signInWithGoogle(() => this.google.requestIdToken(), isCurrent)) &&
+        isCurrent()
+      ) {
         this.form.reset();
-        await this.router.navigate(['/tabs/account'], { replaceUrl: true });
+        await this.continuation.completeSignIn(attempt);
       }
     } catch (error) {
-      this.error.set(googleSignInError(error));
+      if (isCurrent()) this.error.set(googleSignInError(error));
     } finally {
+      this.continuation.endAttempt(attempt);
       this.googleBusy.set(false);
       this.busy.set(false);
     }
@@ -105,8 +116,10 @@ export class RegisterPage {
       const user = await firstValueFrom(
         this.api.register({ displayName: trimmed(displayName), email: trimmed(email), password }),
       );
+      this.submittedName = trimmed(displayName);
       this.form.reset();
       this.sentTo.set(user.email);
+      this.resendCooldown.start();
     } catch (error) {
       this.error.set(authErrorMessage(error));
     } finally {
@@ -114,13 +127,25 @@ export class RegisterPage {
     }
   }
 
+  editRegistrationAddress(): void {
+    const email = this.sentTo();
+    if (this.busy() || !email) return;
+    // The previous account is unverified; editing starts a fresh registration, not an email change.
+    this.form.reset({ displayName: this.submittedName, email, password: '', confirm: '' });
+    this.sentTo.set(null);
+    this.notice.set(null);
+    this.error.set(null);
+    this.resendCooldown.reset();
+  }
+
   async resend(email: string): Promise<void> {
-    if (this.busy() || this.sentTo() !== email) return;
+    if (this.busy() || this.resendCooldown.remaining() || this.sentTo() !== email) return;
     this.busy.set(true);
     this.notice.set(null);
     try {
       await firstValueFrom(this.api.resendVerification(email));
       this.notice.set('If the address still needs verifying, a new email is on its way.');
+      this.resendCooldown.start();
     } catch (error) {
       this.notice.set(authErrorMessage(error));
     } finally {

@@ -1,4 +1,4 @@
-import { ReplaySubject } from 'rxjs';
+import { ReplaySubject, Subscription } from 'rxjs';
 import { adaptiveTrackingView, type AdaptiveTrackingView, type Center } from '../../../core/adaptive-tracking';
 import { HttpClient, HttpContext } from '@angular/common/http';
 import { REQUIRES_AUTH } from '../../../core/auth/auth-api.service';
@@ -15,6 +15,14 @@ import { IonLabel } from '@ionic/angular/ion-label';
 import { IonList } from '@ionic/angular/ion-list';
 import { IonNote } from '@ionic/angular/ion-note';
 import { IonContent } from '@ionic/angular/ion-content';
+import { IonHeader } from '@ionic/angular/ion-header';
+import { IonToolbar } from '@ionic/angular/ion-toolbar';
+import { IonTitle } from '@ionic/angular/ion-title';
+import { RouteBadgeComponent } from '../../routes/route-badge/route-badge.component';
+import { ExploreQuery, ExploreRoute, TransitExploreService } from '../../routes/transit-explore.service';
+import { TransitNavigationIntentService } from '../../routes/transit-navigation-intent.service';
+import { isPhilippinePosition, validViewport } from '../../routes/place-selection';
+import { AuthContinuationService } from '../../account/auth-continuation.service';
 import { IonFab } from '@ionic/angular/ion-fab';
 import { IonFabButton } from '@ionic/angular/ion-fab-button';
 import { IonIcon } from '@ionic/angular/ion-icon';
@@ -22,18 +30,22 @@ import { IonModal } from '@ionic/angular/ion-modal';
 import { IonSpinner } from '@ionic/angular/ion-spinner';
 import { ToastController } from '@ionic/angular/toast-controller';
 import { addIcons } from 'ionicons';
-import { busOutline, closeOutline, layersOutline, locateOutline, navigate, searchOutline } from 'ionicons/icons';
+import { closeOutline, layersOutline, locateOutline, navigate, searchOutline, chevronForwardOutline, mapOutline } from 'ionicons/icons';
 import { APP_CONFIG } from '../../../core/app-config';
 import { RouteDetailComponent } from '../../routes/route-detail/route-detail.component';
 import { RouteSelectionService } from '../../routes/route-selection.service';
 import { LngLat, LocationService } from '../location.service';
-import { TransitMapComponent } from '../transit-map/transit-map.component';
+import { MapPlace, MapViewport, TransitMapComponent } from '../transit-map/transit-map.component';
 import { fixLabel, headingLabel, mapSnapshot, sortVisibleVehicles, vehicleStatus } from '../../tracking/vehicle-map';
 
 @Component({
   selector: 'app-map-page',
   imports: [
     IonContent,
+    IonHeader,
+    IonToolbar,
+    IonTitle,
+    RouteBadgeComponent,
     IonBadge,
     IonItem,
     IonLabel,
@@ -59,13 +71,25 @@ export class MapPage {
   private readonly toasts = inject(ToastController);
   private readonly map = viewChild<TransitMapComponent>('map');
   private readonly router = inject(Router);
+  private readonly explore = inject(TransitExploreService);
+  private readonly navigationIntent = inject(TransitNavigationIntentService);
+  private readonly continuation = inject(AuthContinuationService);
   private readonly changeDetector = inject(ChangeDetectorRef);
   protected readonly selection = inject(RouteSelectionService);
   private readonly session = inject(SessionService, { optional: true });
   protected readonly signedIn = computed(() => this.session?.user()?.roles.includes('COMMUTER') === true);
-  private readonly sheetFraction = signal(0.4);
+  protected readonly sheetFraction = signal(0.36);
   private readonly viewportHeight = signal(window.innerHeight);
-  protected readonly sheetInset = computed(() => Math.round(this.viewportHeight() * this.sheetFraction()));
+  protected readonly sheetInset = computed(() => Math.round(Math.max(0, this.viewportHeight() - 56) * this.sheetFraction()));
+  protected readonly selectedPlace = signal<MapPlace | null>(null);
+  protected readonly nearbyScope = signal<ExploreQuery>({ mode: 'nearby', lng: this.config.defaultCenter[0], lat: this.config.defaultCenter[1], radiusM: 1500 });
+  protected readonly nearbyLabel = signal('Near the starting map area');
+  protected readonly nearbyRoutes = signal<ExploreRoute[]>([]);
+  protected readonly nearbyTotal = signal(0);
+  protected readonly nearbyState = signal<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  protected readonly searchingNearMe = signal(false);
+  private nearbyRequest?: Subscription;
+
 
   readonly userLocation = signal<LngLat | null>(null);
   readonly locating = signal(false);
@@ -80,7 +104,6 @@ export class MapPage {
   readonly enablingNearby = signal(false);
   readonly selectedVehicleId = signal<string | null>(null);
   private readonly routeModal = viewChild(IonModal);
-  protected readonly showVehicles = signal(false);
   protected readonly listLimit = signal(25);
   private readonly fallbackMode = computed(() => this.shareNearby() && ['connecting', 'unavailable'].includes(this.adaptive().status));
   protected readonly routeCode = computed(() => {
@@ -108,7 +131,7 @@ export class MapPage {
     const live = this.shareNearby() && this.adaptive().status === 'available';
     if (this.viewAvailable()) {
       if (!count) return this.shareNearby() ? 'No current jeepneys within range.' : 'No current jeepneys on this direction.';
-      return live ? 'Map updates live. Tap a marker or show the list for details.' :
+      return live ? 'Map updates live. Tap a jeepney or choose one below.' :
         (this.shareNearby() ? 'Live connection interrupted; showing recent nearby GPS via refresh.' : (this.config.trackingPreviewWsEndpoint ? 'Showing recent GPS reports. Enable nearby mode for live updates.' : 'Showing recent GPS reports for this direction.'));
     }
     if (!this.tracking() && (!this.shareNearby() || this.adaptive().status === 'connecting')) return 'Finding current jeepneys…';
@@ -170,7 +193,7 @@ export class MapPage {
       const key = (session?.user()?.id ?? '') + ':' + (this.selection.direction()?.id ?? '');
       if (displayedScope !== key) {
         displayedScope = key;
-        untracked(() => { this.selectedVehicleId.set(null); this.showVehicles.set(false); this.listLimit.set(25); });
+        untracked(() => { this.selectedVehicleId.set(null); this.listLimit.set(25); });
       }
     });
     effect(() => {
@@ -183,15 +206,17 @@ export class MapPage {
     inject(DestroyRef).onDestroy(() => window.removeEventListener('resize', resize));
     const visibility = () => {
       this.foreground.set(!document.hidden);
-      if (document.hidden) { this.revokeNearby(); this.locateRequest++; this.locating.set(false); this.stopFollowing(); }
+      if (document.hidden) { this.revokeNearby(); this.locateRequest++; this.locating.set(false); this.stopFollowing(); this.nearbyRequest?.unsubscribe(); if (this.nearbyState() === 'loading') this.nearbyState.set('idle'); }
+      else if (this.active() && !this.selection.state() && this.nearbyState() === 'idle') this.loadNearby();
     };
     document.addEventListener('visibilitychange', visibility);
     inject(DestroyRef).onDestroy(() => document.removeEventListener('visibilitychange', visibility));
-    addIcons({ busOutline, closeOutline, layersOutline, locateOutline, navigate, searchOutline });
+    addIcons({ closeOutline, layersOutline, locateOutline, navigate, searchOutline, chevronForwardOutline, mapOutline });
     inject(DestroyRef).onDestroy(() => {
       this.locateRequest++;
       this.shareNearby.set(false);
       this.stopFollowing();
+      this.nearbyRequest?.unsubscribe();
     });
     // ?route=<id>&direction=<id> keeps the selection deep-linkable and back-navigable.
     inject(ActivatedRoute)
@@ -200,9 +225,11 @@ export class MapPage {
         // Fitting a selected route and following the user would fight over the camera.
         if (params.get('route')) this.stopFollowing();
         this.selection.select(params.get('route'), params.get('direction'));
+        if (params.get('route')) this.selectedPlace.set(null);
+        else this.consumePlace();
+        if (!params.get('route') && this.nearbyState() === 'idle') this.loadNearby();
+        if (params.get('route') && this.sheetFraction() < 0.36) this.changeSheet(0.36);
       });
-    // Use location silently only when already granted; otherwise wait for an explicit tap.
-    void this.locateIfGranted();
   }
 
   private revokeNearby(): void {
@@ -233,7 +260,6 @@ export class MapPage {
     } finally { this.enablingNearby.set(false); }
   }
 
-  protected toggleVehicleList(): void { this.showVehicles.update(shown => !shown); }
   protected showMoreVehicles(): void { this.listLimit.update(limit => limit + 25); }
 
   selectVehicle(id: string | null): void {
@@ -249,10 +275,90 @@ export class MapPage {
     if (typeof fraction === 'number' && fraction > 0) this.sheetFraction.set(fraction);
   }
 
-  openSignIn(): void { void this.router.navigate(['/tabs/account/sign-in']); }
+  openSignIn(): void {
+    const state = this.selection.state();
+    if (state?.status !== 'ready') return;
+    void this.continuation.requestSignIn({ target: 'map', action: 'route-vehicles', routeId: state.route.id, directionId: this.selection.direction()?.id });
+  }
 
   openSearch(): void {
+    void this.router.navigate(['/tabs/routes'], { queryParams: { focus: 'search' } });
+  }
+
+  protected browseNearby(): void {
+    const query = this.nearbyScope();
+    this.navigationIntent.explore(query);
     void this.router.navigate(['/tabs/routes']);
+  }
+
+  protected searchMapArea(): void {
+    const bounds = this.map()?.viewport();
+    if (!bounds || bounds.east - bounds.west > 2 || bounds.north - bounds.south > 2 || !isPhilippinePosition([bounds.west,bounds.south]) || !isPhilippinePosition([bounds.east,bounds.north])) {
+      void this.toast('Zoom into a city or neighborhood in the Philippines, then search this area.');
+      return;
+    }
+    this.nearbyScope.set({ mode: 'viewport', ...bounds });
+    this.nearbyLabel.set('In the selected map area');
+    this.loadNearby();
+  }
+
+  protected async searchNearMe(): Promise<void> {
+    if (this.searchingNearMe() || this.locating() || !this.active() || !this.foreground()) return;
+    this.searchingNearMe.set(true);
+    const request = ++this.locateRequest;
+    try {
+      // One explicit foreground coordinate for official routes, never an ongoing tracking feed.
+      const alert = await this.alerts.create({ header: 'Find transit near you?',
+        message: 'Send your current location once to VALRYDE to find nearby official routes. This does not enable live vehicle tracking.',
+        buttons: [{ text: 'Not now', role: 'cancel' }, { text: 'Continue', role: 'confirm' }] });
+      if (request !== this.locateRequest || !this.active() || !this.foreground()) return;
+      await alert.present();
+      if ((await alert.onDidDismiss()).role !== 'confirm' || request !== this.locateRequest || !this.active() || !this.foreground()) return;
+      if (!(await this.showMyLocation(request)) || request !== this.locateRequest || !this.active() || !this.foreground()) return;
+      const position = this.userLocation();
+      if (!position) return;
+      if (!isPhilippinePosition(position)) { void this.toast('Nearby transit discovery is available in the Philippines.'); return; }
+      this.nearbyScope.set({ mode: 'nearby', lng: position[0], lat: position[1], radiusM: 1500 });
+      this.nearbyLabel.set('Near your selected location');
+      this.loadNearby();
+    } finally { this.searchingNearMe.set(false); }
+  }
+
+  protected selectNearby(route: ExploreRoute): void {
+    this.stopFollowing();
+    void this.router.navigate([], { queryParams: { route: route.id }, replaceUrl: true });
+  }
+
+  protected loadNearby(): void {
+    this.nearbyRequest?.unsubscribe();
+    if (!this.active() || !this.foreground()) return;
+    this.nearbyRoutes.set([]);
+    this.nearbyTotal.set(0);
+    this.nearbyState.set('loading');
+    this.nearbyRequest = this.explore.explore({ ...this.nearbyScope(), page: 1, pageSize: 6 }).subscribe({
+      next: page => { this.nearbyRoutes.set(page.routes); this.nearbyTotal.set(page.pagination.total); this.nearbyState.set('ready'); },
+      error: () => this.nearbyState.set('error'),
+    });
+  }
+
+  protected clearPlace(): void { this.selectedPlace.set(null); }
+
+  /** Address, saved-place and pin coordinates are transient view context, never URL history. */
+  private consumePlace(): void {
+    if (this.selection.state()) return;
+    const place = this.navigationIntent.takePlace();
+    if (!place || !isPhilippinePosition(place.position)) return;
+    let bounds: MapViewport | undefined;
+    if (place.viewport && validViewport(place.viewport)) {
+      const [west, south, east, north] = place.viewport;
+      bounds = { west, south, east, north };
+    }
+    this.selectedPlace.set({ position: place.position, label: place.label.slice(0, 200), bounds });
+  }
+
+  private changeSheet(fraction: number): void {
+    this.sheetFraction.set(fraction);
+    void this.routeModal()?.setCurrentBreakpoint(fraction).catch(() => undefined);
   }
 
   togglePerspective(): void {
@@ -271,20 +377,26 @@ export class MapPage {
     // didDismiss also fires when the sheet is hidden for a tab change; keep the selection then.
     if (!this.active() || this.selection.state() === null) return;
     this.revokeNearby();
-    this.sheetFraction.set(0.4);
+    this.changeSheet(0.36);
     this.selectedVehicleId.set(null);
     void this.router.navigate([], { queryParams: { route: null, direction: null }, replaceUrl: true });
   }
 
   /** Ionic lifecycle: the Map tab is (again) the visible page. */
   ionViewWillEnter(): void {
-    this.sheetFraction.set(0.4);
     this.active.set(true);
+    // The restored route query drives authorized fetching; consume the one-shot UI
+    // continuation without enabling nearby share or another location operation.
+    this.continuation.take('map');
+    this.consumePlace();
+    if (!this.selection.state() && this.nearbyState() === 'idle') this.loadNearby();
   }
 
   /** Ionic lifecycle: hide the route sheet before another tab shows. */
   ionViewWillLeave(): void {
     this.active.set(false);
+    this.nearbyRequest?.unsubscribe();
+    if (this.nearbyState() === 'loading') this.nearbyState.set('idle');
     this.revokeNearby();
     this.stopFollowing();
     this.locateRequest++;
@@ -329,12 +441,6 @@ export class MapPage {
       if (this.stopWatch) this.following.set(true);
       else await this.startFollowing();
     }
-  }
-
-  private async locateIfGranted(): Promise<void> {
-    const request = ++this.locateRequest;
-    const granted = await this.location.isGranted();
-    if (granted && request === this.locateRequest && this.active()) await this.showMyLocation(request);
   }
 
   private async startFollowing(followCamera = true): Promise<void> {

@@ -29,3 +29,16 @@
       padding: 8px 16px;
       color: var(--valryde-muted);
     }
+.overview,.scope-controls,.places,.recent,.results,.place-card { padding: 12px 16px; max-width: 640px; margin-inline: auto; }
+.overview h1 { font-size: 24px; margin: 0 0 6px; font-weight: 700; }
+h2 { font-size: 17px; margin: 6px 0 10px; font-weight: 700; }
+h3 { font-size: 15px; font-weight: 600; }
+p { color: var(--valryde-muted); white-space: normal; font-size: 14px; margin: 6px 0; line-height: 1.4; }
+ion-label { white-space: normal; }
+ion-segment-button { min-width: 0; }
+ion-select { margin-top: 12px; }
+ion-button { min-height: 44px; }
+.place-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.place-card { margin: 8px 12px; border: 1px solid var(--valryde-border, #ddd); border-radius: 14px; }
+.section-title { display: flex; align-items: center; justify-content: space-between; }
+.message { display: block; margin: 8px 16px; }

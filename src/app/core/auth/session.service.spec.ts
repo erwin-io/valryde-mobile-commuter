@@ -335,6 +335,95 @@ describe('SessionService', () => {
       expect(api.logout).toHaveBeenCalledWith('refresh-1');
     });
 
+    it('revokes an abandoned login result instead of overwriting a later accepted login', async () => {
+      let active = true;
+      const oldResponse = new Subject<TokenBundle>();
+      api.login.mockReturnValueOnce(oldResponse).mockReturnValueOnce(of(bundle(2)));
+      const signingIn = session.signIn('first@example.test', 'old password', () => active);
+      await flush();
+      active = false;
+      await session.signIn('second@example.test', 'new password');
+      oldResponse.next(bundle(1));
+      await signingIn;
+      expect(await store.read()).toBe('refresh-2');
+      expect(await session.validAccessToken()).toBe('access-2');
+      expect(api.logout).toHaveBeenCalledWith('refresh-1');
+    });
+
+    it('clears a cancelled login during a slow secure-store write without deleting the newer token', async () => {
+      const inner = memoryRefreshTokenStore();
+      const gate = deferred();
+      const slow: RefreshTokenStore = {
+        ...inner,
+        write: async (token) => {
+          if (token === 'refresh-1') await gate.promise;
+          await inner.write(token);
+        },
+      };
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          { provide: AuthApiService, useValue: api },
+          { provide: REFRESH_TOKEN_STORE, useValue: slow },
+        ],
+      });
+      session = TestBed.inject(SessionService);
+      let active = true;
+      api.login.mockReturnValueOnce(of(bundle(1))).mockReturnValueOnce(of(bundle(2)));
+      const first = session.signIn('first@example.test', 'old password', () => active);
+      await flush();
+      active = false;
+      const second = session.signIn('second@example.test', 'new password');
+      gate.resolve();
+      await Promise.all([first, second]);
+      expect(await inner.read()).toBe('refresh-2');
+      expect(await session.validAccessToken()).toBe('access-2');
+      expect(api.logout).toHaveBeenCalledWith('refresh-1');
+    });
+
+    it('does not exchange an abandoned Google chooser', async () => {
+      let active = true;
+      const chooser = deferred<string>();
+      const signingIn = session.signInWithGoogle(
+        () => chooser.promise,
+        () => active,
+      );
+      active = false;
+      chooser.resolve('late-google-id-token');
+      expect(await signingIn).toBe(false);
+      expect(api.googleLogin).not.toHaveBeenCalled();
+    });
+
+    it('does not clear a later login when signout is waiting on a slow secure-store read', async () => {
+      const inner = memoryRefreshTokenStore();
+      await inner.write('refresh-old');
+      const gate = deferred();
+      const slow: RefreshTokenStore = {
+        ...inner,
+        read: async () => {
+          await gate.promise;
+          return inner.read();
+        },
+      };
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          { provide: AuthApiService, useValue: api },
+          { provide: REFRESH_TOKEN_STORE, useValue: slow },
+        ],
+      });
+      session = TestBed.inject(SessionService);
+      api.login.mockReturnValue(of(bundle(2)));
+      const signingOut = session.signOut();
+      const signingIn = session.signIn('second@example.test', 'new password');
+      await flush();
+      gate.resolve();
+      await Promise.all([signingOut, signingIn]);
+      expect(await inner.read()).toBe('refresh-2');
+      expect(api.logout).toHaveBeenCalledWith('refresh-old');
+      expect(session.status()).toBe('signed-in');
+    });
+
     it('C-RACE-05: a legitimate refresh rotates once for concurrent callers and stays signed in', async () => {
       vi.useFakeTimers();
       try {

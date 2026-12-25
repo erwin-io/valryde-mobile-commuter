@@ -20,6 +20,7 @@ import { firstValueFrom } from 'rxjs';
 import { StatePanelComponent } from '../../../shared/state-panel/state-panel.component';
 import { RouteBadgeComponent } from '../../routes/route-badge/route-badge.component';
 import { TransitRoute, TransitRoutesService } from '../../routes/transit-routes.service';
+import { SavedPlacesService } from '../saved-places.service';
 import { FavoriteRoute, FavoritesService } from '../favorites.service';
 
 const REFRESH_INTERVAL_MS = 60_000;
@@ -55,6 +56,8 @@ type Resolved =
 })
 export class FavoritesPage {
   protected readonly favorites = inject(FavoritesService);
+  protected readonly places = inject(SavedPlacesService);
+  protected readonly placeStorageError = signal(false);
   private readonly routes = inject(TransitRoutesService);
   private readonly router = inject(Router);
 
@@ -74,7 +77,7 @@ export class FavoritesPage {
   }
 
   async refresh(force = false): Promise<void> {
-    await this.favorites.load();
+    await Promise.all([this.favorites.load(), this.places.load()]);
     const favorites = this.favorites.favorites();
     const ids = new Set(favorites.map(item => item.routeId));
     // Forget removed routes; a later re-save should check the official catalogue again.
@@ -124,6 +127,20 @@ export class FavoritesPage {
   protected endpoints(route: TransitRoute, directionId: string | null): string {
     const direction = route.directions.find((d) => d.id === directionId) ?? route.directions[0];
     return direction ? `${direction.originName} → ${direction.destinationName}` : 'No active direction right now';
+  }
+
+  protected openPlace(id: string): void {
+    void this.router.navigate(['/tabs/routes'], { queryParams: { savedPlace: id } });
+  }
+
+  protected findPlace(): void {
+    void this.router.navigate(['/tabs/routes'], { queryParams: { focus: 'search' } });
+  }
+
+  protected async removePlace(id: string, event: Event): Promise<void> {
+    event.stopPropagation();
+    try { await this.places.remove(id); this.placeStorageError.set(false); }
+    catch { this.placeStorageError.set(true); }
   }
 
   private async resolve(routeId: string): Promise<void> {

@@ -1,5 +1,10 @@
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { signal } from '@angular/core';
+import { SessionService } from '../../core/auth/session.service';
+import { AuthContinuationService } from '../account/auth-continuation.service';
+import { LocationService } from '../map/location.service';
+import { TripPlannerService } from './trip-planner.service';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { Subject, TimeoutError, firstValueFrom, throwError } from 'rxjs';
@@ -11,7 +16,9 @@ import { FALLBACK_ROUTE_COLOR, routeColor } from './route-geometry';
 import { RouteSelectionService } from './route-selection.service';
 import { RoutesPage } from './routes/routes.page';
 import { transitRoute } from './test-fixtures';
-import { ROUTE_REQUEST_TIMEOUT_MS, TransitRoute, TransitRoutePage, TransitRoutesService } from './transit-routes.service';
+import { exploreRoute } from './explore-test-fixtures';
+import { ExplorePage, TransitExploreService } from './transit-explore.service';
+import { ROUTE_REQUEST_TIMEOUT_MS, TransitRoutesService } from './transit-routes.service';
 
 function memoryStorage() {
   const data = new Map<string, string>();
@@ -22,7 +29,7 @@ function memoryStorage() {
   };
 }
 
-const page = (routes = [transitRoute()]): TransitRoutePage => ({
+const page = (routes = [exploreRoute()]): ExplorePage => ({
   routes,
   pagination: { page: 1, pageSize: 20, total: routes.length, totalPages: 1 },
 });
@@ -69,13 +76,13 @@ describe('TransitRoutesService caching and timeouts', () => {
   afterEach(() => http.verify());
 
   it('saves only the unfiltered first page of the list', () => {
-    service.list({ q: '17B' }).subscribe();
+    TestBed.inject(TransitExploreService).explore({ mode: 'all', q: '17B' }).subscribe();
     http.expectOne((r) => r.params.get('q') === '17B').flush(page());
     expect(cache.list()).toBeNull();
-    service.list({ page: 2 }).subscribe();
+    TestBed.inject(TransitExploreService).explore({ mode: 'all', page: 2 }).subscribe();
     http.expectOne((r) => r.params.get('page') === '2').flush(page());
     expect(cache.list()).toBeNull();
-    service.list({ page: 1 }).subscribe();
+    TestBed.inject(TransitExploreService).explore({ mode: 'all', page: 1 }).subscribe();
     http.expectOne((r) => r.params.get('page') === '1').flush(page());
     expect(cache.list()?.value.routes[0].routeCode).toBe('17B');
   });
@@ -127,7 +134,12 @@ describe('Offline fallbacks', () => {
       providers: [
         provideRouter([]),
         RouteSelectionService,
-        { provide: TransitRoutesService, useValue: { get, list } },
+        { provide: TransitRoutesService, useValue: { get } },
+        { provide: TransitExploreService, useValue: { explore: list } },
+        { provide: SessionService, useValue: { status: signal('signed-out') } },
+        { provide: TripPlannerService, useValue: {} },
+        { provide: LocationService, useValue: {} },
+        { provide: AuthContinuationService, useValue: { resumed: signal(null), take: () => null } },
         { provide: ROUTE_CACHE_STORAGE, useValue: memoryStorage() },
       ],
     });
@@ -175,7 +187,7 @@ describe('Offline fallbacks', () => {
   };
 
   it('route list: shows the saved list with an offline label when the unfiltered load fails', async () => {
-    cache.saveList(page([transitRoute({ routeCode: '04L' })]));
+    cache.saveList(page([exploreRoute({ routeCode: '04L' })]));
     list.mockReturnValue(throwError(offline));
     const fixture = await renderRoutes();
     await settle(fixture);
@@ -187,9 +199,9 @@ describe('Offline fallbacks', () => {
 
   it('route list: offline search shows an error instead of guessing from the cache', async () => {
     cache.saveList(page());
-    const responses: Subject<TransitRoutePage>[] = [];
+    const responses: Subject<ExplorePage>[] = [];
     list.mockImplementation(() => {
-      const s = new Subject<TransitRoutePage>();
+      const s = new Subject<ExplorePage>();
       responses.push(s);
       return s;
     });
@@ -209,7 +221,7 @@ describe('Offline fallbacks', () => {
     const fixture = await renderRoutes();
     await settle(fixture);
     expect(fixture.componentInstance.offlineSavedAt()).not.toBeNull();
-    const fresh = new Subject<TransitRoutePage>();
+    const fresh = new Subject<ExplorePage>();
     list.mockReturnValueOnce(fresh);
     void fixture.componentInstance.load(true);
     fresh.next(page());
@@ -223,7 +235,7 @@ describe('Offline fallbacks', () => {
     const fixture = await renderRoutes();
     await settle(fixture);
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
-    fixture.componentInstance.open(transitRoute() as TransitRoute);
+    fixture.componentInstance.open(exploreRoute());
     expect(navigate).toHaveBeenCalledWith(['/tabs/map'], { queryParams: { route: 'route-1' } });
   });
 });

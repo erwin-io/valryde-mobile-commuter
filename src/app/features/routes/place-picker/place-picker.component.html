@@ -1,0 +1,23 @@
+<section class="picker" aria-label="Choose a location on the map">
+  <h2>Choose a location</h2>
+  <p>Move the map beneath the center pin, then confirm the point.</p>
+  <div class="map-wrap">
+    <div class="map" #container aria-label="Map location picker"></div>
+    @if (hasMap()) { <span class="crosshair" aria-hidden="true">+</span> }
+    @if (mapError() && !hasMap()) {
+      <div class="map-fallback" role="status">The map is unavailable. Enter coordinates below.</div>
+    }
+  </div>
+  <div class="coordinates">
+    <ion-input label="Latitude" labelPlacement="stacked" fill="outline" inputmode="decimal"
+      [value]="latitude()" (ionInput)="editCoordinate('lat', $event.detail.value)" />
+    <ion-input label="Longitude" labelPlacement="stacked" fill="outline" inputmode="decimal"
+      [value]="longitude()" (ionInput)="editCoordinate('lng', $event.detail.value)" />
+  </div>
+  @if (!position()) { <ion-note color="warning" role="status">Enter a valid point in the Philippines.</ion-note> }
+  @if (hasMap()) { <ion-button fill="clear" [disabled]="!position()" (click)="centerCoordinates()">Center entered coordinates</ion-button> }
+  <div class="actions">
+    <ion-button fill="outline" (click)="cancelled.emit()">Cancel</ion-button>
+    <ion-button [disabled]="!position()" (click)="confirm()">Confirm location</ion-button>
+  </div>
+</section>

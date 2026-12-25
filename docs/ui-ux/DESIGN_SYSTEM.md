@@ -8,7 +8,7 @@
 1. **Map and task first.** The primary action is finding or inspecting transport, not reading a dashboard.
 2. **Compact, legible transit hierarchy.** Route code, direction, endpoints, and current data state are visually distinct.
 3. **Truthful confidence.** Offline, stale, unavailable, and prototype-only states are labeled; no inferred ETA or live status.
-4. **Native familiarity.** Use Ionic headers, search bars, lists, segments, sheets, tabs, alerts, toasts, and platform back behavior.
+4. **Native familiarity.** Use Ionic headers, search bars, lists, scope filters, sheets, tabs, alerts, toasts, and platform back behavior. The blue brand migration is a separate, deferred decision; preserve existing semantic and Admin route colors.
 5. **Accessible by default.** Text is resizable, touch targets are at least 44 px, focus is visible, color is never the only status cue, and map information has a list alternative.
 
 The public Sakay.ph store listing emphasizes place-to-place discovery, route comparison, and step hierarchy. VALRYDE adopts those general transit-information patterns only where its approved checklist supports them. Sakay.ph branding, layouts, artwork, content, and proprietary route data are not copied. References: [official App Store listing](https://apps.apple.com/ph/app/sakay-ph-commute-directions/id937998546) and [Sakay.ph terms](https://www.sakay.ph/terms).
@@ -45,7 +45,7 @@ Admin-defined route colors are content, not interface tokens. Route badges pair 
 ## Motion
 
 - Navigation and sheets use Ionic defaults.
-- Marker movement may interpolate only between received valid fixes; it must not extrapolate.
+- Marker movement follows the approved tracking presentation: bounded interpolation/short prediction from real fixes with explicit estimate labels and stale removal, never invented telemetry.
 - Respect reduced-motion preferences. Avoid decorative continuous animation.
 
 ## Data-state language

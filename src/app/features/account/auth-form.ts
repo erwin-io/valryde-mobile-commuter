@@ -1,3 +1,4 @@
+import { DestroyRef, NgZone, inject, signal } from '@angular/core';
 import { Location } from '@angular/common';
 import { AbstractControl, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
 
@@ -46,4 +47,39 @@ export function scrubChallengeQuery(location: Location): void {
 /** Trimmed string values; passwords are left untouched. */
 export function trimmed(value: string): string {
   return value.trim();
+}
+
+/** UX-only resend throttle. The server still enforces its own rate limit and eligibility. */
+export function createResendCooldown(seconds = 60) {
+  const remaining = signal(0);
+  const zone = inject(NgZone);
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let deadline = 0;
+  const stopTimer = () => {
+    if (timer !== undefined) clearInterval(timer);
+    timer = undefined;
+  };
+  const reset = () => {
+    stopTimer();
+    remaining.set(0);
+  };
+  inject(DestroyRef).onDestroy(stopTimer);
+
+  function tick(): void {
+    remaining.set(Math.max(0, Math.ceil((deadline - Date.now()) / 1_000)));
+    if (!remaining()) stopTimer();
+  }
+
+  return {
+    remaining: remaining.asReadonly(),
+    start: () => {
+      stopTimer();
+      deadline = Date.now() + seconds * 1_000;
+      tick();
+      zone.runOutsideAngular(() => {
+        timer = setInterval(() => zone.run(tick), 500);
+      });
+    },
+    reset,
+  };
 }

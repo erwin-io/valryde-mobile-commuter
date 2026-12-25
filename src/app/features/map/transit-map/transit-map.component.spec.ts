@@ -12,6 +12,8 @@ class FakeMap {
   addSource = vi.fn();
   addControl = vi.fn();
   addLayer = vi.fn();
+  addImage = vi.fn();
+  getBounds = vi.fn(() => ({ getWest: () => 123.8, getSouth: () => 10.2, getEast: () => 123.95, getNorth: () => 10.4 }));
   queryRenderedFeatures = vi.fn((): { properties: Record<string, unknown> }[] => []);
   resize = vi.fn();
   stop = vi.fn();
@@ -96,7 +98,9 @@ describe('TransitMapComponent', () => {
     expect(fixture.componentInstance.state()).toBe('ready');
     const layerIds = maps[0].addLayer.mock.calls.map(([layer]) => layer.id);
     // The user-location dot is added last so it draws above the route line.
-    expect(layerIds).toEqual(['valryde-route-casing', 'valryde-route-line', 'valryde-adaptive-vehicles', 'valryde-vehicle-label', 'valryde-user-location']);
+    expect(layerIds).toEqual(['valryde-route-casing', 'valryde-route-line', 'valryde-route-arrows', 'valryde-route-endpoints', 'valryde-route-endpoints-label', 'valryde-adaptive-vehicles', 'valryde-vehicle-label', 'valryde-selected-place', 'valryde-selected-place-label', 'valryde-user-location']);
+    expect(maps[0].addImage).toHaveBeenCalledWith('valryde-jeepney', expect.objectContaining({width: 48, height: 48}), { sdf: true });
+    expect(maps[0].addImage).toHaveBeenCalledWith('valryde-direction-arrow', expect.objectContaining({width: 48, height: 48}), { sdf: true });
     expect(fixture.nativeElement.textContent).not.toContain('Loading map');
   });
 
@@ -177,7 +181,7 @@ describe('TransitMapComponent', () => {
     }]);
     await fixture.whenStable();
     expect(maps[0].data['valryde-adaptive-vehicles'].features).toEqual([expect.objectContaining({
-      properties: {jeepneyId:'near',tier:'snapshot',color:'#FA0100',selected:true,label:'01K'},
+      properties: {jeepneyId:'near',tier:'snapshot',color:'#FA0100',selected:true,label:'01K',heading:90},
       geometry: {type:'Point',coordinates:[123.91,10.31]},
     })]);
     const selected = vi.fn();
@@ -211,6 +215,10 @@ describe('TransitMapComponent', () => {
       expect.objectContaining({ geometry: { type: 'LineString', coordinates: line.coordinates } }),
     ]);
     expect(maps[0].setPaintProperty).toHaveBeenCalledWith('valryde-route-line', 'line-color', '#43A047');
+    expect(maps[0].data['valryde-route-endpoints'].features).toEqual([
+      expect.objectContaining({properties:{label:'A',color:'#43A047'}, geometry:{type:'Point',coordinates:[123.86,10.26]}}),
+      expect.objectContaining({properties:{label:'B',color:'#43A047'}, geometry:{type:'Point',coordinates:[123.88,10.31]}}),
+    ]);
     expect(maps[0].fitBounds).toHaveBeenCalledOnce();
     const [bounds, options] = maps[0].fitBounds.mock.calls[0];
     expect(bounds).toEqual([
@@ -249,6 +257,21 @@ describe('TransitMapComponent', () => {
     fixture.componentRef.setInput('routeLine', null);
     await fixture.whenStable();
     expect(maps[0].data['valryde-route'].features).toEqual([]);
+    expect(maps[0].data['valryde-route-endpoints'].features).toEqual([]);
+  });
+
+  it('reads viewport only on request and fits a selected place to its supplied bounds without tracking', async () => {
+    const fixture = await render();
+    expect(fixture.componentInstance.viewport()).toBeNull();
+    maps[0].emit('load');
+    await fixture.whenStable();
+    expect(maps[0].getBounds).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.viewport()).toEqual({ west:123.8,south:10.2,east:123.95,north:10.4 });
+    fixture.componentRef.setInput('selectedPlace', { position:[123.9,10.3], label:'Parkmall', bounds: { west:123.89,south:10.29,east:123.91,north:10.31 } });
+    await fixture.whenStable();
+    expect(maps[0].data['valryde-selected-place'].features).toEqual([expect.objectContaining({properties:{label:'Parkmall'},geometry:{type:'Point',coordinates:[123.9,10.3]}})]);
+    expect(maps[0].fitBounds).toHaveBeenCalledWith([[123.89,10.29],[123.91,10.31]],expect.objectContaining({duration:0}));
+    expect(maps[0].data['valryde-adaptive-vehicles'].features).toEqual([]);
   });
 
   it('removes the MapLibre instance on destroy', async () => {

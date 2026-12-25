@@ -1,4 +1,5 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { IonBackButton } from '@ionic/angular/ion-back-button';
 import { IonButton } from '@ionic/angular/ion-button';
@@ -14,7 +15,7 @@ import { firstValueFrom } from 'rxjs';
 import { AuthApiService } from '../../../core/auth/auth-api.service';
 import { authErrorMessage } from '../../../core/auth/auth-errors';
 import { StatePanelComponent } from '../../../shared/state-panel/state-panel.component';
-import { EMAIL_ERROR, emailValidators, trimmed } from '../auth-form';
+import { createResendCooldown, EMAIL_ERROR, emailValidators, trimmed } from '../auth-form';
 
 export type EmailRequestKind = 'forgot-password' | 'change-email' | 'resend-verification';
 
@@ -53,6 +54,7 @@ const COPY: Record<
   selector: 'app-email-request-page',
   imports: [
     ReactiveFormsModule,
+    RouterLink,
     IonHeader,
     IonToolbar,
     IonButtons,
@@ -80,15 +82,41 @@ export class EmailRequestPage {
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
   readonly sent = signal(false);
+  readonly sentAddress = signal('');
+  protected readonly resendCooldown = createResendCooldown();
+  protected readonly notice = signal<string | null>(null);
 
   async submit(): Promise<void> {
     if (this.email.invalid || this.busy() || this.sent()) {
       this.email.markAsTouched();
       return;
     }
-    const email = trimmed(this.email.value);
+    await this.send(trimmed(this.email.value));
+  }
+
+  async resend(): Promise<void> {
+    if (
+      this.kind() === 'change-email' ||
+      !this.sent() ||
+      this.busy() ||
+      this.resendCooldown.remaining()
+    )
+      return;
+    await this.send(this.sentAddress());
+  }
+
+  editAddress(): void {
+    if (this.busy()) return;
+    this.sent.set(false);
+    this.sentAddress.set('');
+    this.error.set(null);
+    this.notice.set(null);
+  }
+
+  private async send(email: string): Promise<void> {
     this.busy.set(true);
     this.error.set(null);
+    this.notice.set(null);
     try {
       await firstValueFrom(
         this.kind() === 'forgot-password'
@@ -97,7 +125,10 @@ export class EmailRequestPage {
             ? this.api.resendVerification(email)
             : this.api.requestEmailChange(email),
       );
+      if (this.sent()) this.notice.set('Your request was received. Check your inbox again.');
+      this.sentAddress.set(email);
       this.sent.set(true);
+      this.resendCooldown.start();
     } catch (error) {
       this.error.set(authErrorMessage(error));
     } finally {

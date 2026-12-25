@@ -1,5 +1,6 @@
 import { Injectable, InjectionToken, inject } from '@angular/core';
-import { TransitRoute, TransitRoutePage } from './transit-routes.service';
+import type { TransitRoute } from './transit-routes.service';
+import type { ExplorePage, ExploreRoute } from './transit-explore.service';
 
 /**
  * Offline fallback for public route metadata and geometry only. It is used only when the network
@@ -30,7 +31,7 @@ export interface Cached<T> {
 interface CacheFile {
   details: Record<string, Cached<TransitRoute>>;
   /** Only the unfiltered first page of the route list. */
-  list: Cached<TransitRoutePage> | null;
+  list: Cached<ExplorePage> | null;
 }
 
 /** Minimal storage surface so tests can inject a fake (and browsers without storage still work). */
@@ -71,13 +72,13 @@ export class RouteCacheService {
     });
   }
 
-  saveList(page: TransitRoutePage): void {
+  saveList(page: ExplorePage): void {
     this.update((file) => {
-      file.list = { value: page, savedAt: this.now() };
+      file.list = { value: summaryPage(page), savedAt: this.now() };
     });
   }
 
-  list(): Cached<TransitRoutePage> | null {
+  list(): Cached<ExplorePage> | null {
     return this.fresh(this.read().list);
   }
 
@@ -96,7 +97,12 @@ export class RouteCacheService {
   private read(): CacheFile {
     try {
       const parsed = JSON.parse(this.storage?.getItem(KEY) ?? 'null') as CacheFile | null;
-      if (parsed && typeof parsed.details === 'object' && parsed.details !== null) return parsed;
+      if (parsed && typeof parsed.details === 'object' && parsed.details !== null) {
+        // The previous v1 list contained full geometry. Retain its public summary only,
+        // so older device caches stay readable without preserving redundant geometry.
+        if (parsed.list) parsed.list.value = summaryPage(parsed.list.value);
+        return parsed;
+      }
     } catch {
       // Corrupt or foreign payload: start over.
     }
@@ -142,4 +148,17 @@ export class RouteCacheService {
     delete file.details[oldest[0]];
     return true;
   }
+}
+
+function summaryPage(page: ExplorePage): ExplorePage {
+  return {
+    pagination: page.pagination,
+    routes: page.routes.map((route): ExploreRoute => ({
+      id: route.id, routeCode: route.routeCode, publicName: route.publicName,
+      description: route.description, routeColorHex: route.routeColorHex,
+      distanceM: route.distanceM ?? null,
+      directions: route.directions.map(({ id, directionLabel, originName, destinationName }) =>
+        ({ id, directionLabel, originName, destinationName })),
+    })),
+  };
 }

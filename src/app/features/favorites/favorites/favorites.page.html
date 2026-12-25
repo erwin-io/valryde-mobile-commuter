@@ -1,13 +1,14 @@
 
     <ion-header>
       <ion-toolbar>
-        <ion-title>Favorites</ion-title>
+        <ion-title>Saved</ion-title>
       </ion-toolbar>
     </ion-header>
     <ion-content>
       <ion-refresher slot="fixed" (ionRefresh)="pullToRefresh($any($event.target))">
         <ion-refresher-content />
       </ion-refresher>
+      <h1 class="section-title">Favorite routes</h1>
       @if (!favorites.loaded()) {
         <div class="loading" role="status" aria-label="Loading favorites">
           <ion-skeleton-text [animated]="true" class="skeleton" />
@@ -73,6 +74,29 @@
             </ion-item>
           }
         </ion-list>
+      }
+      <h2 class="section-title">Saved places</h2>
+      @if (places.loadFailed()) {
+        <app-state-panel icon="alert-circle-outline" title="Couldn’t read saved places" body="Please retry before making changes." actionLabel="Try again" (action)="refresh()" />
+      } @else if (places.loaded()) {
+        <ion-list>
+          @for (entry of places.saved(); track entry.id) {
+            <ion-item button [detail]="false" (click)="openPlace(entry.id)">
+              <ion-label>
+                @if (entry.kind !== 'place') { <h2>{{ entry.kind === 'home' ? 'Home' : 'Work' }}</h2> }
+                <p>{{ entry.place.label }}</p>
+              </ion-label>
+              <ion-button slot="end" fill="clear" color="medium" aria-label="Remove saved place" (click)="removePlace(entry.id, $event)">
+                <ion-icon slot="icon-only" name="trash-outline" aria-hidden="true" />
+              </ion-button>
+            </ion-item>
+          }
+        </ion-list>
+        @if (!places.saved().length) {
+          <ion-note class="device-note">Save Home, Work or a landmark from Explore for easy access.</ion-note>
+        }
+        <ion-button class="add-place" fill="outline" (click)="findPlace()">Find a place to save</ion-button>
+        @if (placeStorageError()) { <ion-note class="device-note storage-error" role="alert">Couldn’t update saved places. Please retry.</ion-note> }
       }
       @if (favorites.loaded() && !favorites.loadFailed()) {
         <ion-note class="device-note">Favorites are saved on this device only. They aren’t synced to your account or other devices.</ion-note>

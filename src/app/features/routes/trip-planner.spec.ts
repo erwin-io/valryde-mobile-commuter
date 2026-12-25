@@ -4,6 +4,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { Subject, firstValueFrom, of, throwError } from 'rxjs';
+import { AuthContinuationService } from '../account/auth-continuation.service';
 import { APP_CONFIG } from '../../core/app-config';
 import { REQUIRES_AUTH } from '../../core/auth/auth-api.service';
 import { SessionService, SessionStatus } from '../../core/auth/session.service';
@@ -31,7 +32,7 @@ describe('TripPlannerService', () => {
     const request = TestBed.inject(HttpTestingController).expectOne(r => r.url === '/api/places/search');
     expect(request.request.method).toBe('GET');
     expect(request.request.context.get(REQUIRES_AUTH)).toBe(true);
-    expect(request.request.params.keys().sort()).toEqual(['limit', 'q']);
+    expect(request.request.params.keys().sort()).toEqual(['includeViewport', 'limit', 'q']);
     expect(request.request.params.get('q')).toBe('IT Park');
     request.flush({ places:[park], attribution });
     expect(await pending).toEqual({ places:[park], attribution });
@@ -70,6 +71,7 @@ describe('TripPlannerComponent', () => {
         { provide: SessionService, useValue: { status } },
         { provide: TripPlannerService, useValue: { search, discover } },
         { provide: LocationService, useValue: { locate } },
+        { provide: AuthContinuationService, useValue: { requestSignIn: vi.fn() } },
       ],
     });
     const fixture = TestBed.createComponent(TripPlannerComponent);
@@ -105,6 +107,27 @@ describe('TripPlannerComponent', () => {
     component.browse.subscribe(browse);
     component.browse.emit();
     expect(browse).toHaveBeenCalled();
+  });
+
+  it('supports guest coordinate-only direct planning and swap without geocoding', async () => {
+    const { component } = await setup('signed-out');
+    component.confirmPin({ label: 'Manual origin', position: [carbon.lng, carbon.lat] });
+    component.confirmPin({ label: 'Manual destination', position: [park.lng, park.lat] });
+    expect(component.canDiscover()).toBe(true);
+    component.swap();
+    discover.mockReturnValueOnce(of({ candidates: [result], directRouteFound: true }));
+    component.findRoutes();
+    expect(discover).toHaveBeenCalledWith([park.lng,park.lat], [carbon.lng,carbon.lat]);
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it('canceling a picker keeps the previous confirmed place', async () => {
+    const { component } = await setup();
+    chooseOrigin(component);
+    component.chooseField('origin');
+    component.openPicker();
+    component.cancelPicker();
+    expect(component.origin()?.label).toBe(carbon.label);
   });
 
   it('uses location only on demand and discovers direct rides only after explicit selection and action', async () => {

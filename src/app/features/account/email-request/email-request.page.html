@@ -1,52 +1,89 @@
-
-    <ion-header>
-      <ion-toolbar>
-        <ion-buttons slot="start"><ion-back-button defaultHref="/tabs/account" /></ion-buttons>
-        <ion-title>{{ copy().title }}</ion-title>
-      </ion-toolbar>
-    </ion-header>
-    <ion-content>
-      <div class="account-layout">
-        @if (sent()) {
-          <app-state-panel icon="mail-outline" title="Check your email" [body]="copy().done" />
-        } @else {
-          <div class="account-intro">
-            <h1>{{ copy().title }}</h1>
-            <p>{{ copy().intro }}</p>
-          </div>
-          <form
-            class="account-form"
-            [attr.aria-busy]="busy()"
-            [formGroup]="form"
-            (ngSubmit)="submit()"
-          >
-            <ion-input
+<ion-header>
+  <ion-toolbar>
+    <ion-buttons slot="start"><ion-back-button defaultHref="/tabs/account" /></ion-buttons>
+    <ion-title>{{ copy().title }}</ion-title>
+  </ion-toolbar>
+</ion-header>
+<ion-content>
+  <div class="account-layout">
+    @if (sent()) {
+      <section class="account-result">
+        <app-state-panel icon="mail-outline" title="Check your email" [body]="copy().done" />
+        <p class="result-detail">{{ sentAddress() }}</p>
+        <p class="result-help">If the message is not visible, check your spam or junk folder.</p>
+        <div class="account-actions">
+          @if (error(); as message) {
+            <ion-note class="message" role="alert" color="danger">{{ message }}</ion-note>
+          }
+          @if (notice(); as text) {
+            <ion-note class="message" role="status">{{ text }}</ion-note>
+          }
+          @if (kind() !== 'change-email') {
+            <ion-button
+              class="action"
+              expand="block"
               fill="outline"
-              mode="md"
-              [readonly]="busy()"
-              formControlName="email"
-              [class.ion-touched]="email.touched"
-              [class.ion-untouched]="!email.touched"
-              type="email"
-              [label]="copy().label"
-              labelPlacement="stacked"
-              autocomplete="email"
-              autocapitalize="off"
-              [spellcheck]="false"
-              enterkeyhint="send"
-              inputmode="email"
-              [errorText]="emailError"
-            />
-            @if (error(); as message) {
-              <ion-note class="message" color="danger" role="alert">{{ message }}</ion-note>
-            }
-            <ion-button class="action" type="submit" expand="block" [disabled]="busy()">
-              @if (busy()) {
-                <ion-spinner name="crescent" aria-hidden="true" />
-              }
-              {{ busy() ? 'Sending...' : copy().action }}
+              [disabled]="busy() || resendCooldown.remaining() > 0"
+              (click)="resend()"
+            >
+              {{
+                resendCooldown.remaining()
+                  ? 'Request again in ' + resendCooldown.remaining() + 's'
+                  : copy().action
+              }}
             </ion-button>
-          </form>
-        }
+            <ion-button class="action" expand="block" routerLink="/tabs/account/sign-in"
+              >Return to sign in</ion-button
+            >
+          } @else {
+            <ion-button class="action" expand="block" routerLink="/tabs/account"
+              >Return to account</ion-button
+            >
+          }
+          <ion-button
+            class="secondary-action"
+            expand="block"
+            fill="clear"
+            [disabled]="busy()"
+            (click)="editAddress()"
+            >Enter a different email</ion-button
+          >
+        </div>
+      </section>
+    } @else {
+      <div class="account-intro">
+        <span class="account-eyebrow">VALRYDE COMMUTER</span>
+        <h1>{{ copy().title }}</h1>
+        <p>{{ copy().intro }}</p>
       </div>
-    </ion-content>
+      <form class="account-form" [attr.aria-busy]="busy()" [formGroup]="form" (ngSubmit)="submit()">
+        <ion-input
+          fill="outline"
+          mode="md"
+          [readonly]="busy()"
+          formControlName="email"
+          [class.ion-touched]="email.touched"
+          [class.ion-untouched]="!email.touched"
+          type="email"
+          [label]="copy().label"
+          labelPlacement="stacked"
+          autocomplete="email"
+          autocapitalize="off"
+          [spellcheck]="false"
+          enterkeyhint="send"
+          inputmode="email"
+          [errorText]="emailError"
+        />
+        @if (error(); as message) {
+          <ion-note class="message" color="danger" role="alert">{{ message }}</ion-note>
+        }
+        <ion-button class="action" type="submit" expand="block" [disabled]="busy()">
+          @if (busy()) {
+            <ion-spinner name="crescent" aria-hidden="true" />
+          }
+          {{ busy() ? 'Sending...' : copy().action }}
+        </ion-button>
+      </form>
+    }
+  </div>
+</ion-content>

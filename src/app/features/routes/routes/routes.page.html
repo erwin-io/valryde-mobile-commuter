@@ -1,102 +1,276 @@
-
-    <ion-header>
-      <ion-toolbar>
-        <ion-title>Routes</ion-title>
-      </ion-toolbar>
-      <ion-toolbar>
-        <ion-segment [value]="mode()" (ionChange)="mode.set($any($event.detail.value))">
-          <ion-segment-button value="routes">
-            <ion-label>Find a route</ion-label>
-          </ion-segment-button>
-          <ion-segment-button value="trip">
-            <ion-label>Plan a trip</ion-label>
-          </ion-segment-button>
-        </ion-segment>
-      </ion-toolbar>
-      @if (mode() === 'routes') {
-        <ion-toolbar>
-          <ion-searchbar
-            [formControl]="search"
-            placeholder="Route code, name or terminal"
-            aria-label="Search jeepney routes"
-            [maxlength]="160"
-            [debounce]="0"
-            inputmode="search"
+<ion-header>
+  <ion-toolbar><ion-title>Explore transit</ion-title></ion-toolbar>
+  @if (!tripOpen()) {
+    <ion-toolbar>
+      <ion-searchbar
+        [formControl]="search"
+        placeholder="Where to? / Transit code"
+        aria-label="Search routes or places"
+        [maxlength]="160"
+        [debounce]="0"
+        inputmode="search"
+      />
+    </ion-toolbar>
+  }
+</ion-header>
+<ion-content>
+  @if (tripOpen()) {
+    <app-trip-planner (browse)="closeTrip()" />
+  } @else {
+    <ion-refresher slot="fixed" (ionRefresh)="refresh($any($event.target))"
+      ><ion-refresher-content
+    /></ion-refresher>
+    <section class="overview">
+      <h1>Find your jeepney</h1>
+      <p>Find a route or choose a place to see nearby transit.</p>
+      <ion-button expand="block" fill="outline" (click)="openTrip()">Plan a direct trip</ion-button>
+    </section>
+    @if (notice()) {
+      <ion-note class="message" role="status">{{ notice() }}</ion-note>
+    }
+    @if (chosenPlace(); as place) {
+      @if (pickingPlace()) {
+        <section class="place-card">
+          <app-place-picker
+            [initial]="place"
+            (confirmed)="openPlace($event)"
+            (cancelled)="pickingPlace.set(false)"
           />
-        </ion-toolbar>
-      }
-    </ion-header>
-
-    <ion-content>
-      @if (mode() === 'trip') {
-        <app-trip-planner (browse)="mode.set('routes')" />
+        </section>
       } @else {
-        <ion-refresher slot="fixed" (ionRefresh)="refresh($any($event.target))">
-          <ion-refresher-content />
-        </ion-refresher>
-
-        @switch (status()) {
-          @case ('loading') {
-            <ion-list aria-busy="true" aria-label="Loading routes">
-              @for (row of skeletonRows; track row) {
-                <ion-item>
-                  <ion-skeleton-text slot="start" [animated]="true" class="skeleton-badge" />
-                  <ion-label>
-                    <ion-skeleton-text [animated]="true" class="skeleton-title" />
-                    <ion-skeleton-text [animated]="true" class="skeleton-line" />
-                  </ion-label>
-                </ion-item>
-              }
-            </ion-list>
+        <section class="place-card" aria-label="Place details">
+          <ion-button
+            fill="clear"
+            size="small"
+            (click)="chosenPlace.set(null); pickingPlace.set(false)"
+            >Back to results</ion-button
+          >
+          <h2>{{ place.name || place.label }}</h2>
+          @if (place.name && place.name !== place.label) {
+            <p>{{ place.label }}</p>
           }
-          @case ('error') {
-            <app-state-panel
-              icon="cloud-offline-outline"
-              [title]="failureText().title"
-              [body]="failureText().body + supportSuffix()"
-              actionLabel="Try again"
-              (action)="load(true)"
-            />
+          @if (place.attribution) {
+            <ion-note>{{ place.attribution }}</ion-note>
           }
-          @case ('ready') {
-            @if (routes().length === 0) {
-              @if (query()) {
-                <app-state-panel
-                  icon="search-outline"
-                  [title]="'No routes match “' + query() + '”'"
-                  body="Try a route code, a route name, or a terminal along the route."
-                />
-              } @else {
-                <app-state-panel
-                  icon="bus-outline"
-                  title="No routes published yet"
-                  body="Active jeepney routes appear here once VALRYDE publishes them."
-                />
+          <div class="place-actions">
+            <ion-button fill="outline" (click)="viewPlace(place)">View on map</ion-button>
+            <ion-button fill="outline" (click)="pickingPlace.set(true)">Adjust map pin</ion-button>
+            <ion-button (click)="planPlace(place, 'destination')">Directions</ion-button>
+            <ion-button fill="outline" (click)="planPlace(place, 'origin')"
+              >Use as start</ion-button
+            >
+            <ion-button fill="outline" (click)="nearbyPlace(place)">Nearby transit</ion-button>
+            <ion-button fill="outline" (click)="savePlace(place, 'place')">Save place</ion-button>
+            <ion-button fill="clear" (click)="savePlace(place, 'home')">Set Home</ion-button>
+            <ion-button fill="clear" (click)="savePlace(place, 'work')">Set Work</ion-button>
+          </div>
+        </section>
+      }
+    } @else {
+      <section class="scope-controls">
+        <ion-segment
+          [value]="scope().mode"
+          (ionChange)="selectMode($event.detail.value)"
+          aria-label="Transit coverage"
+        >
+          <ion-segment-button value="all"><ion-label>All</ion-label></ion-segment-button>
+          <ion-segment-button value="nearby"><ion-label>Nearby</ion-label></ion-segment-button>
+          <ion-segment-button value="city"><ion-label>City</ion-label></ion-segment-button>
+          @if (scope().mode === 'viewport') {
+            <ion-segment-button value="viewport"
+              ><ion-label>Map area</ion-label></ion-segment-button
+            >
+          }
+        </ion-segment>
+        @if (scope().mode === 'nearby') {
+          <ion-button expand="block" fill="outline" [disabled]="locating()" (click)="useLocation()">
+            {{ locating() ? 'Getting location…' : 'Use my location' }}
+          </ion-button>
+          <p>
+            Route coverage within {{ nearbyRadius() }} km of the chosen point, not live vehicle
+            distance.
+          </p>
+        }
+        @if (locationError()) {
+          <ion-note color="warning" role="status">{{ locationError() }}</ion-note>
+        }
+        @if (scope().mode === 'city') {
+          @if (cityLoading()) {
+            <ion-spinner name="crescent" aria-label="Loading cities" />
+          } @else if (cityError()) {
+            <ion-note color="warning">{{ cityError() }}</ion-note
+            ><ion-button fill="clear" (click)="loadCities()">Retry cities</ion-button>
+          } @else {
+            <ion-select
+              label="Choose a city"
+              labelPlacement="stacked"
+              fill="outline"
+              [value]="cityId()"
+              (ionChange)="chooseCity($event.detail.value)"
+            >
+              @for (city of cityOptions(); track city.id) {
+                <ion-select-option [value]="city.id">{{ city.name }}</ion-select-option>
               }
-            } @else {
-              @if (offlineSavedAt(); as at) {
-                <p class="offline-note" role="status">
-                  You’re offline. Showing routes saved {{ savedLabel(at) }}; search needs a connection.
-                </p>
-              } @else {
-                <p class="result-count" aria-live="polite">{{ countLabel() }}</p>
-              }
-              <ion-list>
-                @for (route of routes(); track route.id) {
-                  <app-route-list-item [route]="route" (selected)="open($event)" />
-                }
-              </ion-list>
-              @if (loadMoreFailed()) {
-                <div class="load-more-error" role="status">
-                  <span>Couldn’t load more routes.</span>
-                  <ion-button fill="clear" (click)="loadMore()">Retry</ion-button>
-                </div>
-              }
-              <ion-infinite-scroll [disabled]="!hasMore() || loadMoreFailed()" (ionInfinite)="loadMore($any($event.target))">
-                <ion-infinite-scroll-content loadingText="Loading more routes…" />
-              </ion-infinite-scroll>
+            </ion-select>
+            @if (cityId()) {
+              <ion-button fill="clear" (click)="viewCity()">Show city on map</ion-button>
+            }
+            @if (citySource()) {
+              <ion-note>{{ citySource() }}</ion-note>
             }
           }
         }
+      </section>
+      @if (!query() && saved.recent().length) {
+        <section class="recent">
+          <div class="section-title">
+            <h2>Recent searches</h2>
+            <ion-button size="small" fill="clear" (click)="clearHistory()">Clear</ion-button>
+          </div>
+          <ion-list>
+            @for (recent of saved.recent(); track $index) {
+              @if (recent.type === 'route') {
+                <ion-item button detail (click)="openRecentRoute(recent.routeId)"
+                  ><ion-label>{{ recent.label }}</ion-label></ion-item
+                >
+              } @else {
+                <ion-item button detail (click)="openPlace(recent.place)"
+                  ><ion-label>{{ recent.place.label }}</ion-label></ion-item
+                >
+              }
+            }
+          </ion-list>
+        </section>
       }
-    </ion-content>
+      @if (status() === 'ready') {
+        @if (exactMatch(); as exact) {
+          <section class="results">
+            <h2>Exact transit code</h2>
+            <app-route-list-item [route]="exact" (selected)="open($event)" />
+          </section>
+        }
+      }
+      @if (query().length >= 2 && !queryIsRouteCode()) {
+        <section class="places">
+          <h2>Places</h2>
+          @if (!signedIn()) {
+            <p>Sign in for address search, or choose a point on the map.</p>
+            <ion-button fill="outline" (click)="signInForSearch()"
+              >Sign in for place search</ion-button
+            >
+          } @else if (placeSearch.busy()) {
+            <ion-spinner name="crescent" aria-label="Searching places" />
+          } @else if (placeSearch.error()) {
+            <ion-note color="warning" role="status">{{ placeSearch.error() }}</ion-note>
+          } @else if (placeSearch.finished()) {
+            @if (placeSearch.results().length) {
+              <ion-list>
+                @for (place of placeSearch.results(); track place.id) {
+                  <ion-item button detail (click)="choosePlace(place)"
+                    ><ion-label
+                      ><h3>{{ place.name }}</h3>
+                      <p>{{ place.label }}</p></ion-label
+                    ></ion-item
+                  >
+                }
+              </ion-list>
+              <ion-note>{{ placeSearch.attribution() }}</ion-note>
+            } @else {
+              <p>No matching places.</p>
+            }
+          }
+          <ion-button fill="clear" (click)="pickingPlace.set(!pickingPlace())"
+            >Choose on map</ion-button
+          >
+          @if (pickingPlace()) {
+            <app-place-picker
+              (confirmed)="openPlace($event)"
+              (cancelled)="pickingPlace.set(false)"
+            />
+          }
+        </section>
+      }
+      @if (!exactMatch() || otherRoutes().length || hasMore() || status() !== 'ready') {
+        <section class="results" aria-label="Transit route results">
+          <h2>Transit routes</h2>
+          @if (scopeReady()) {
+            @switch (status()) {
+              @case ('loading') {
+                <ion-list aria-busy="true" aria-label="Loading routes">
+                  @for (row of skeletonRows; track row) {
+                    <ion-item
+                      ><ion-skeleton-text
+                        slot="start"
+                        [animated]="true"
+                        class="skeleton-badge" /><ion-label
+                        ><ion-skeleton-text
+                          [animated]="true"
+                          class="skeleton-title" /><ion-skeleton-text
+                          [animated]="true"
+                          class="skeleton-line" /></ion-label
+                    ></ion-item>
+                  }
+                </ion-list>
+              }
+              @case ('error') {
+                <app-state-panel
+                  icon="cloud-offline-outline"
+                  [title]="failureText().title"
+                  [body]="failureText().body + supportSuffix()"
+                  actionLabel="Try again"
+                  (action)="load(true)"
+                />
+              }
+              @case ('ready') {
+                @if (!routes().length) {
+                  @if (query()) {
+                    <app-state-panel
+                      icon="search-outline"
+                      [title]="'No routes match “' + query() + '”'"
+                      body="Try a route code, route name or terminal."
+                    />
+                  } @else {
+                    <app-state-panel
+                      icon="bus-outline"
+                      [title]="
+                        scope().mode === 'all'
+                          ? 'No routes published yet'
+                          : 'No routes in this area'
+                      "
+                      body="Try another place or view all registered routes."
+                    />
+                  }
+                } @else {
+                  @if (offlineSavedAt(); as at) {
+                    <p class="offline-note" role="status">
+                      You’re offline. Showing routes saved {{ savedLabel(at) }}; search needs a
+                      connection.
+                    </p>
+                  } @else {
+                    <p class="result-count" aria-live="polite">{{ countLabel() }}</p>
+                  }
+                  <ion-list>
+                    @for (route of otherRoutes(); track route.id) {
+                      <app-route-list-item [route]="route" (selected)="open($event)" />
+                    }
+                  </ion-list>
+                  @if (loadMoreFailed()) {
+                    <div class="load-more-error" role="status">
+                      <span>Couldn’t load more routes.</span
+                      ><ion-button fill="clear" (click)="loadMore()">Retry</ion-button>
+                    </div>
+                  }
+                  <ion-infinite-scroll
+                    [disabled]="!hasMore() || loadMoreFailed()"
+                    (ionInfinite)="loadMore($any($event.target))"
+                    ><ion-infinite-scroll-content loadingText="Loading more routes…"
+                  /></ion-infinite-scroll>
+                }
+              }
+            }
+          }
+        </section>
+      }
+    }
+  }
+</ion-content>

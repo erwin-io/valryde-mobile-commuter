@@ -2,7 +2,7 @@ import { Component, computed, input, output } from '@angular/core';
 import { IonItem } from '@ionic/angular/ion-item';
 import { IonLabel } from '@ionic/angular/ion-label';
 import { RouteBadgeComponent } from '../route-badge/route-badge.component';
-import { TransitRoute } from '../transit-routes.service';
+import { ExploreRoute } from '../transit-explore.service';
 
 @Component({
   selector: 'app-route-list-item',
@@ -11,8 +11,8 @@ import { TransitRoute } from '../transit-routes.service';
   styleUrl: './route-list-item.component.scss',
 })
 export class RouteListItemComponent {
-  readonly route = input.required<TransitRoute>();
-  readonly selected = output<TransitRoute>();
+  readonly route = input.required<ExploreRoute>();
+  readonly selected = output<ExploreRoute>();
 
   protected readonly endpoints = computed(() => {
     const [first, ...rest] = this.route().directions;

@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
 import { APP_CONFIG } from '../../core/app-config';
+import { TransitExploreService } from './transit-explore.service';
 import { TransitRoutesService } from './transit-routes.service';
 
 describe('TransitRoutesService', () => {
@@ -24,8 +25,8 @@ describe('TransitRoutesService', () => {
   afterEach(() => http.verify());
 
   it('requests the public list with trimmed q, page and pageSize', async () => {
-    const result = firstValueFrom(service.list({ q: '  Colon ', page: 2, pageSize: 20 }));
-    const req = http.expectOne((r) => r.url === 'https://api.example.test/api/transit-routes');
+    const result = firstValueFrom(TestBed.inject(TransitExploreService).explore({ mode: 'all', q: '  Colon ', page: 2, pageSize: 20 }));
+    const req = http.expectOne((r) => r.url === 'https://api.example.test/api/transit-routes/explore');
     expect(req.request.method).toBe('GET');
     expect(req.request.params.get('q')).toBe('Colon');
     expect(req.request.params.get('page')).toBe('2');
@@ -36,8 +37,8 @@ describe('TransitRoutesService', () => {
   });
 
   it('omits an empty q (the contract requires 1–160 characters)', () => {
-    service.list({ q: '   ' }).subscribe();
-    const req = http.expectOne((r) => r.url.endsWith('/transit-routes'));
+    TestBed.inject(TransitExploreService).explore({ mode: 'all', q: '   ' }).subscribe();
+    const req = http.expectOne((r) => r.url.endsWith('/transit-routes/explore'));
     expect(req.request.params.has('q')).toBe(false);
     req.flush({ routes: [], pagination: { page: 1, pageSize: 20, total: 0, totalPages: 0 } });
   });

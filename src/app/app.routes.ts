@@ -100,6 +100,10 @@ export const routes: Routes = [
     loadComponent: () => import('./features/account/email-link/email-link.page').then((m) => m.EmailLinkPage),
     data: { kind: 'confirm-email-change' },
   },
-  { path: '', redirectTo: 'tabs/map', pathMatch: 'full' },
+  {
+    path: 'welcome',
+    loadComponent: () => import('./features/account/welcome/welcome.page').then((m) => m.WelcomePage),
+  },
+  { path: '', redirectTo: 'welcome', pathMatch: 'full' },
   { path: '**', redirectTo: 'tabs/map' },
 ];

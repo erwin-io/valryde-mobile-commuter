@@ -1,0 +1,50 @@
+<ion-content>
+  <main class="welcome">
+    <div class="welcome-brand">
+      <ion-icon name="bus-outline" aria-hidden="true" />
+      <span>VALRYDE</span>
+    </div>
+
+    <div class="welcome-illustration" aria-hidden="true">
+      <div class="route-line"></div>
+      <ion-icon class="map-icon" name="map-outline" />
+      <ion-icon class="pin-icon" name="location-outline" />
+      <div class="vehicle"><ion-icon name="bus-outline" /></div>
+    </div>
+
+    <div class="welcome-copy">
+      <span class="eyebrow">YOUR EVERYDAY COMMUTE</span>
+      <h1>Find your jeepney.<br />Track the ride.</h1>
+      <p>Explore official transit routes and see where your next ride is going.</p>
+    </div>
+
+    <div class="welcome-actions">
+      <ion-button expand="block" [disabled]="leaving()" (click)="explore()"
+        >Explore transit</ion-button
+      >
+      <ion-button
+        expand="block"
+        fill="outline"
+        [disabled]="leaving() || session.status() === 'restoring'"
+        (click)="authenticate('sign-in')"
+      >
+        Sign in
+      </ion-button>
+      <ion-button
+        expand="block"
+        fill="clear"
+        [disabled]="leaving() || session.status() === 'restoring'"
+        (click)="authenticate('register')"
+      >
+        Create an account
+      </ion-button>
+      @if (session.status() === 'restoring') {
+        <div class="restoring" role="status">
+          <ion-spinner name="crescent" aria-hidden="true" />
+          Restoring your session…
+        </div>
+      }
+      <p>Explore official routes without an account. Sign in for live jeepney tracking.</p>
+    </div>
+  </main>
+</ion-content>

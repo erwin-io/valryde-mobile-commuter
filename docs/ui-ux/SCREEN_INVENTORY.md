@@ -1,27 +1,21 @@
-# Screen Inventory
+# Screen inventory — approved December 25 commuter rework
 
-**Contract state:** UX_CONTRACT_READY\
-**Legend:** `APPROVED` is in checklist 22–37; `GATED` needs an unavailable approved backend contract; `PROPOSED` is not committed product scope.
+Scope is the 76-item MVP checklist. This is an acceptance contract, not a claim of completed production/device testing.
 
-| Screen / state | Scope | Purpose and entry | Navigation / actions | Data dependency | Acceptance criteria |
-|---|---|---|---|---|---|
-| Launch / bootstrap | APPROVED (23) | Establish runtime configuration and connectivity at cold start | Continues to Map; Retry on fatal configuration/server state | Local configuration; optional health check | Never blocks indefinitely; offline and unavailable-server states are distinguishable |
-| Location explanation | APPROVED (23) | Explain why location improves nearby map context before prompting | Allow location; Not now; settings guidance after denial | Capacitor/browser geolocation | Denial still reaches browsable map; no repeated prompt loop |
-| Main transit map | APPROVED (23, 28) | Map-first home for current location and selected official route | Search, recenter, select/clear route, open details | Map style; Agent A route geometry | Map loading/error states exist; attribution visible; controls do not obscure sheet/tab areas |
-| Route search | APPROVED (24) | Find active routes by code/name/origin/destination metadata supported by API | Type query, clear, retry, select result | `GET /api/transit-routes?q=&page=&pageSize=` | Debounced query; loading/no-results/error; selection preserves route identity |
-| Route list | APPROVED (25) | Browse active registered routes | Paginate/refresh; select route | Agent A route list | Pagination envelope honored; no fake routes when empty |
-| Route details sheet/page | APPROVED (26–28) | Show route code/name, description, direction endpoints and geometry | Switch direction, fit route, favorite, dismiss/back | Agent A route detail | Selected direction is explicit; route color/geometry match API; sheet has accessible page fallback |
-| Direction chooser | APPROVED (27) | Prevent ambiguous live/map context | Select one active direction | Agent A direction array | One selected identity; switching updates line and camera without stale layers |
-| Favorites | APPROVED (36), persistence GATED | Access frequently used routes | Open/remove saved route | Persistence contract to be approved | Empty state is useful; no cross-device claim until backend support exists |
-| Account / auth | APPROVED (22) | Register, verify, sign in, recover, view/update profile and sign out | Reactive forms and verified Agent A operations | Agent A auth/profile API | COMMUTER role only for registration; validation and revoked-session recovery are explicit |
-| Place destination search | APPROVED (37), GATED | Search normalized POIs and choose destination | Query, select candidate, retry | Backend place adapter absent at revision `711f4c4` | Must not call Photon directly; unavailable state does not imply zero results |
-| Direct-route suggestions | APPROVED (37), GATED | Show route directions near origin and destination | Select suggestion; no-direct-route state | Backend/PostGIS direct-discovery API absent | No transfer route or ETA claim; no-direct-route is distinct from request failure |
-| Live available vehicles | APPROVED (29–35), GATED | Display only server-eligible vehicles for selected direction | Select marker/list row; refresh/retry | Agent B public snapshot/realtime absent | Public-safe allowlist only; stale/off-route entries are not shown as available |
-| Vehicle details sheet | APPROVED (32–35), GATED | Plate, physical color, route, direction, movement/status, last update | Dismiss/back; reconcile | Agent B contract absent | No driver/operator identity; freshness label is explicit |
-| Stop details | PROPOSED / GATED | Inspect a formal stop and routes serving it | Select stop/route; back to map | No approved stop registry/API | Must not ship as data-backed functionality without scope/contract approval |
-| Journey details | PROPOSED / ROUTING_DEPENDENT | Present supported direct journey context | Inspect steps/map segments | No journey planner, walking, transfer, fare, schedule, or ETA API | Prototype must be isolated and labeled; multi-transfer behavior cannot enter MVP |
-| About / privacy / help | APPROVED supporting UI | Explain product, location use, data freshness, and support boundaries | Open external policy/help when configured | Static reviewed content | No unsupported privacy promise or support channel is invented |
+| Screen / state | MVP | Entry and primary task | Acceptance boundary |
+|---|---:|---|---|
+| Welcome / returning session | 22–23 | Explore as guest, sign in or register; returning sessions proceed to Map | No compulsory login for public routes; no location prompt at launch |
+| Account / auth | 22 | Verified registration, login, email verification, resend, recovery, profile | Preserve COMMUTER permissions and native secure session storage; real email/OAuth remain separate activation gates |
+| Main map | 23, 28, 74 | Search field, nearby sheet and recenter/layers controls | Distinguish official routes from eligible vehicles; map error/permission denial retains browsing |
+| Transit Explorer | 24–25, 74 | Unified code/place search; All, Nearby, City, search this map area | Debounced search, bounded pagination, source attribution, exact code first |
+| Place details / picker | 75 | View place, nearby transit, use as From/To, save, explicit pin confirmation | Cancel preserves the prior selection; coordinates fallback; authenticated geocoding |
+| Direct trip planner | 37 | From/To, swap, place search or map pin, compare direct route options | Public coordinate-only planning; authenticated named-place search; no false walking, transfer, fare or ETA claim |
+| Transit detail sheet | 26–28 | Route color/code, distinct direction names, endpoints, fit to canonical geometry, favorite | Retain actual Admin geometry, valid direction, start/end marker and direction arrows |
+| Live vehicle sheet / list | 29–35 | Selected route-direction, eligible vehicles, public-safe plate, freshness and direction | Authorized data only, no driver/operator identity, stale/off-route excluded, preserve scoped reconnect and interpolation limits |
+| Saved | 36, 76 | Favorite routes/directions, Home, Work, saved places and recent selections | Device-local persistence and clear history; no account synchronization claim |
+| Offline / unavailable | Cross-cutting | Meaningful loading, empty, retry and cached state | Never present cached routes or stale fixes as live telemetry |
+| Settings / help | 22 supporting | Existing account/profile and privacy/help flows | Preserve authorization and approved external-link configuration |
 
-## Primary navigation
+Navigation: **Map · Explore · Saved · Account**. Public route detail deep links use the canonical existing route and direction IDs. Selecting places and starting a direct trip use the same Explorer flow, not separate legacy Find Route / Plan Trip tabs.
 
-Tabs: **Map · Routes · Favorites · Account**. Search opens from Map or Routes. Route selection returns to Map with a routed sheet, preserving normal back behavior. Gated screens are specifications only and are not exposed as functional navigation destinations.
+Formal stops, walking navigation, multi-transfer journeys, ETA, fare estimates, ride booking, service alerts and public anonymous live tracking are excluded. UI visual acceptance and actual-device acceptance are tracked separately in #72.

@@ -1,5 +1,22 @@
 # API Contract Matrix
 
+## December 25 approved rework contract
+
+The October evidence below is historical, not a current deployment availability statement. The current design retains existing authentication, canonical route detail, direct discovery and private scoped tracking contracts. The legacy public list remains stable for Driver/Operator; the new Commuter Explorer uses compact route summaries instead of downloading full geometry for every result.
+
+| Capability | Method/path | Authorization | Contract |
+|---|---|---|---|
+| Route exploration (#74) | GET /api/transit-routes/explore | Public | mode all/nearby/city/viewport; q/page/pageSize; bounded radius or bounds/city ID per mode. Returns routes with id, code, name, description, color, active direction summaries, distanceM (nearby only), and pagination. |
+| Supported cities (#74) | GET /api/transit-routes/cities | Public | City IDs/names/map-fit bounds, attributed boundary source; filtering uses actual municipal polygons server-side. |
+| Address lookup (#24, #37, #75) | GET /api/places/search | Bearer | q, limit, optional viewport; guest manual pin is a separate public coordinate-only path. |
+| Direct matches (#37) | GET /api/transit-routes/discover | Public | From/To coordinates, bounded route proximity; direct candidates only, not walking routes or ETA. |
+| Route geometry (#28) | GET /api/transit-routes/:routeId | Public | Unchanged canonical direction geometry and metadata. |
+| Current vehicles (#29–35) | GET /api/tracking/route-directions/:directionId/vehicles | Authorized COMMUTER | Unchanged eligible snapshot, scoped native realtime/REST reconciliation and stale removal. |
+
+No new payment, auth, telemetry, storage or traffic provider contract. No coordinates stored/logged by the new route-explore endpoint.
+
+## Historical October 21 baseline
+
 **Verified backend:** `valryde-api` canonical `main` at `711f4c45967e192be155e05e72714b99645ecc7d`\
 **Verification date:** 2026-10-21\
 **Base path:** configurable origin plus `/api`

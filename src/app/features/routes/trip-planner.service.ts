@@ -11,6 +11,7 @@ export interface Place {
   label: string;
   lat: number;
   lng: number;
+  viewport?: { kind: string; bounds?: [number, number, number, number] };
 }
 
 export interface PlaceSearchResult {
@@ -40,7 +41,7 @@ export class TripPlannerService {
     const q = query.trim().slice(0, 120);
     return this.http.get<PlaceSearchResult>(`${this.base}/places/search`, {
       context: new HttpContext().set(REQUIRES_AUTH, true),
-      params: new HttpParams().set('q', q).set('limit', 5),
+      params: new HttpParams().set('q', q).set('limit', 5).set('includeViewport', 'true'),
     }).pipe(timeout(15_000));
   }
 

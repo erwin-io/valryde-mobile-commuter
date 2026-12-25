@@ -7,6 +7,7 @@
         [zoom]="config.defaultZoom"
         [userLocation]="userLocation()"
         [routeLine]="selection.line()"
+        [selectedPlace]="selectedPlace()"
         [vehicles]="mapVehicles()"
         [routeCode]="routeCode()"
         [selectedVehicleId]="selectedVehicleId()"
@@ -17,9 +18,10 @@
         (vehicleSelected)="selectVehicle($event)"
       />
       <div class="map-search">
-        <ion-button expand="block" color="light" (click)="openSearch()">
+        <ion-button expand="block" color="light" aria-label="Search transit code or place" (click)="openSearch()">
           <ion-icon slot="start" name="search-outline" aria-hidden="true" />
-          Find a jeepney route
+          Where to? / Transit code
+          <ion-icon slot="end" name="chevron-forward-outline" aria-hidden="true" />
         </ion-button>
       </div>
       <ion-fab slot="fixed" vertical="top" horizontal="end" class="recenter">
@@ -57,12 +59,16 @@
       </ion-fab>
 
       <ion-modal
-        [isOpen]="active() && selection.state() !== null"
-        [breakpoints]="[0, 0.4, 0.65, 0.9]"
-        [initialBreakpoint]="0.4"
+        class="map-sheet"
+        aria-label="Transit map details"
+        [isOpen]="active()"
+        [breakpoints]="[0.20, 0.36, 0.65, 0.9]"
+        [initialBreakpoint]="sheetFraction()"
         [backdropBreakpoint]="0.9"
+        [backdropDismiss]="false"
+        [handle]="true"
+        handleBehavior="cycle"
         (ionBreakpointDidChange)="sheetBreakpoint($event)"
-        (didDismiss)="closeRoute()"
       >
         <ng-template>
           @if (selection.state(); as state) {
@@ -98,39 +104,26 @@
                   }
                   <ion-note role="status">{{ trackingMessage() }}</ion-note>
                   @if (selectedVehicle(); as selected) {
-                    <ion-list lines="none" class="selected-details" aria-label="Selected jeepney">
-                      <ion-item>
-                        <ion-icon name="bus-outline" slot="start" aria-hidden="true" />
-                        <ion-label class="ion-text-wrap">
-                          <h3>{{ selected.plateNo || 'Plate not provided' }}</h3>
-                          <p>{{ routeCode() }} · {{ selection.direction()?.directionLabel }}</p>
-                        </ion-label>
-                        <ion-button slot="end" fill="clear" aria-label="Close jeepney details" (click)="selectVehicle(null)">
-                          <ion-icon slot="icon-only" name="close-outline" aria-hidden="true" />
-                        </ion-button>
-                      </ion-item>
-                      <ion-item>
-                        <ion-label class="ion-text-wrap">
-                          <p><strong>{{ vehicleStatus(selected) }}</strong> · Heading {{ headingLabel(selected.position.heading) }}</p>
-                          <p>Last GPS fix: {{ fixLabel(selected) }} (local time)</p>
-                          @if (selected.distanceMeters !== undefined) {
-                            <p>{{ distanceLabel(selected.distanceMeters) }} away</p>
-                          }
-                          @if (selected.colorHex) {
-                            <p><span class="vehicle-swatch" [style.background]="selected.colorHex" aria-hidden="true"></span> Registered color {{ selected.colorHex }}</p>
-                          } @else { <p>Registered color not provided.</p> }
-                        </ion-label>
-                      </ion-item>
-                    </ion-list>
+                    <article class="selected-details" aria-label="Selected jeepney">
+                      <div class="selected-heading">
+                        <app-route-badge [code]="routeCode()" [color]="selection.line()?.color || '#5E6B65'" />
+                        <div><h3>{{ selected.plateNo || 'Plate not provided' }}</h3><p>{{ selection.direction()?.directionLabel }}</p></div>
+                        <ion-button fill="clear" aria-label="Close jeepney details" (click)="selectVehicle(null)"><ion-icon slot="icon-only" name="close-outline" aria-hidden="true" /></ion-button>
+                      </div>
+                      <div class="vehicle-facts">
+                        <div><span>Status</span><strong>{{ vehicleStatus(selected) }}</strong></div>
+                        <div><span>Heading</span><strong>{{ headingLabel(selected.position.heading) }}</strong></div>
+                        <div><span>Actual last GPS fix (local)</span><strong>{{ fixLabel(selected) }}</strong></div>
+                        @if (selected.distanceMeters !== undefined) { <div><span>Distance away</span><strong>{{ distanceLabel(selected.distanceMeters) }}</strong></div> }
+                        <div><span>Registered color</span><strong>@if (selected.colorHex) { <span class="vehicle-swatch" [style.background]="selected.colorHex" aria-hidden="true"></span> {{ selected.colorHex }} } @else { Not provided }</strong></div>
+                      </div>
+                    </article>
                   } @else if (selectedVehicleId()) {
                     <ion-note role="status">This jeepney is no longer current on the selected route.</ion-note>
                     <ion-button fill="clear" (click)="selectVehicle(null)">Dismiss</ion-button>
                   }
                   @if (mapVehicles().length > 0) {
-                    <ion-button expand="block" fill="clear" (click)="toggleVehicleList()">
-                      {{ showVehicles() ? 'Hide vehicle list' : 'Show vehicle list' }}
-                    </ion-button>
-                    @if (showVehicles()) {
+                    <div class="vehicle-list-title">Current jeepneys</div>
                       <ion-list aria-label="Current jeepneys">
                         @for (vehicle of mapVehicles().slice(0, listLimit()); track vehicle.jeepneyId) {
                           <ion-item button detail (click)="selectVehicle(vehicle.jeepneyId)">
@@ -148,12 +141,52 @@
                       @if (mapVehicles().length > listLimit()) {
                         <ion-button expand="block" fill="clear" (click)="showMoreVehicles()">Show more</ion-button>
                       }
-                    }
                   }
                 }
               </section>
             }
             </app-route-detail>
+          } @else {
+            <div class="ion-page nearby-sheet">
+              <ion-header class="ion-no-border">
+                <ion-toolbar><ion-title>Explore nearby transit</ion-title></ion-toolbar>
+              </ion-header>
+              <ion-content>
+                @if (selectedPlace(); as place) {
+                  <div class="place-preview">
+                    <ion-icon name="map-outline" aria-hidden="true" />
+                    <div><strong>{{ place.label }}</strong><p>Selected place on map</p></div>
+                    <ion-button fill="clear" aria-label="Clear selected place" (click)="clearPlace()"><ion-icon slot="icon-only" name="close-outline" aria-hidden="true" /></ion-button>
+                  </div>
+                }
+                <div class="nearby-summary"><span>{{ nearbyLabel() }}</span>
+                  @if (nearbyState() === 'ready') { <ion-note>{{ nearbyTotal() }} official {{ nearbyTotal() === 1 ? 'route' : 'routes' }}</ion-note> }
+                </div>
+                <div class="nearby-actions">
+                  <ion-button fill="outline" (click)="searchMapArea()"><ion-icon slot="start" name="map-outline" aria-hidden="true" />Search this area</ion-button>
+                  <ion-button fill="outline" [disabled]="locating() || searchingNearMe()" (click)="searchNearMe()"><ion-icon slot="start" name="locate-outline" aria-hidden="true" />Near me</ion-button>
+                </div>
+                @switch (nearbyState()) {
+                  @case ('loading') { <div class="nearby-state" role="status"><ion-spinner name="crescent" aria-hidden="true" /><span>Finding official routes…</span></div> }
+                  @case ('error') { <div class="nearby-state" role="status"><p>Nearby routes are unavailable. Browse other routes or try again.</p><ion-button fill="clear" (click)="loadNearby()">Retry</ion-button></div> }
+                  @case ('ready') {
+                    @if (nearbyRoutes().length) {
+                      <ion-list class="nearby-list" lines="none" aria-label="Official transit nearby">
+                        @for (route of nearbyRoutes(); track route.id) {
+                          <ion-item button detail (click)="selectNearby(route)">
+                            <app-route-badge slot="start" [code]="route.routeCode" [color]="route.routeColorHex" />
+                            <ion-label class="ion-text-wrap"><h3>{{ route.publicName }}</h3><p>Official route · {{ route.directions.length }} {{ route.directions.length === 1 ? 'direction' : 'directions' }}</p></ion-label>
+                            @if (route.distanceM !== null) { <ion-note slot="end" [attr.aria-label]="distanceLabel(route.distanceM) + ' to route'">{{ distanceLabel(route.distanceM) }}<br>to route</ion-note> }
+                          </ion-item>
+                        }
+                      </ion-list>
+                    } @else { <div class="nearby-state" role="status"><p>No official routes found in this area yet.</p></div> }
+                  }
+                }
+                <ion-button class="browse-button" expand="block" fill="clear" (click)="browseNearby()">Open Transit Explorer<ion-icon slot="end" name="chevron-forward-outline" aria-hidden="true" /></ion-button>
+                <ion-note class="nearby-disclaimer">Official routes can be available even when no tracked jeepney is currently online.</ion-note>
+              </ion-content>
+            </div>
           }
         </ng-template>
       </ion-modal>

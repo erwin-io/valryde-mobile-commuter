@@ -52,6 +52,11 @@ describe('Account pages', () => {
         { provide: GOOGLE_SIGN_IN, useValue: google },
       ],
     });
+    const router = TestBed.inject(Router);
+    if (component === SignInPage)
+      vi.spyOn(router, 'url', 'get').mockReturnValue('/tabs/account/sign-in');
+    if (component === RegisterPage)
+      vi.spyOn(router, 'url', 'get').mockReturnValue('/tabs/account/register');
     const location = TestBed.inject(Location);
     if (url) location.go(url);
     const replaceState = vi.spyOn(location, 'replaceState');
@@ -101,7 +106,11 @@ describe('Account pages', () => {
     });
     it('shows configured Google and navigates only on success', async () => {
       google.available = true;
-      session.signInWithGoogle.mockResolvedValue(true);
+      session.signInWithGoogle.mockImplementation(async () => {
+        session.status.set('signed-in');
+        session.user.set(testUser);
+        return true;
+      });
       const { page, fixture } = render(SignInPage);
       const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
       await settle(fixture);
@@ -145,18 +154,41 @@ describe('Account pages', () => {
         page.form.setValue(fields);
         expect(page.form.valid).toBe(true);
         await page.submit();
-        expect(session.signIn).toHaveBeenCalledWith(fields.email, fields.password);
+        expect(session.signIn).toHaveBeenCalledWith(
+          fields.email,
+          fields.password,
+          expect.any(Function),
+        );
       },
     );
 
     it('signs in with a trimmed email and returns to the account tab', async () => {
-      session.signIn.mockResolvedValue(undefined);
+      session.signIn.mockImplementation(async () => {
+        session.status.set('signed-in');
+        session.user.set(testUser);
+      });
       const { page } = render(SignInPage);
       const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
       page.form.setValue({ email: '  rider@example.test ', password: 'correct horse battery' });
       await page.submit();
-      expect(session.signIn).toHaveBeenCalledWith('rider@example.test', 'correct horse battery');
+      expect(session.signIn).toHaveBeenCalledWith(
+        'rider@example.test',
+        'correct horse battery',
+        expect.any(Function),
+      );
       expect(navigate).toHaveBeenCalledWith(['/tabs/account'], { replaceUrl: true });
+    });
+
+    it('does not navigate if a sign-in result was overtaken by a session invalidation', async () => {
+      session.signIn.mockImplementation(async () => {
+        session.sessionGeneration.mockReturnValue(1);
+        session.status.set('signed-out');
+      });
+      const { page } = render(SignInPage);
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      page.form.setValue({ email: 'rider@example.test', password: 'x' });
+      await page.submit();
+      expect(navigate).not.toHaveBeenCalled();
     });
 
     it('does not resend verification for an edited address or with no failed sign-in', async () => {
@@ -196,6 +228,8 @@ describe('Account pages', () => {
       await settle(fixture);
       expect(api['resendVerification']).toHaveBeenCalledWith('rider@example.test');
       expect(text()).toContain('a new email is on its way');
+      await page.resend();
+      expect(api['resendVerification']).toHaveBeenCalledOnce();
     });
   });
 
@@ -239,6 +273,23 @@ describe('Account pages', () => {
       });
       expect(text()).toContain('Check your email');
       expect(text()).toContain('rider@example.test');
+    });
+
+    it('allows correcting the email and never pre-fills the password', async () => {
+      api['register'].mockReturnValue(of(testUser));
+      const { page } = render(RegisterPage);
+      page.form.setValue(valid);
+      await page.submit();
+      await page.resend(testUser.email);
+      expect(api['resendVerification']).not.toHaveBeenCalled();
+      page.editRegistrationAddress();
+      expect(page.sentTo()).toBeNull();
+      expect(page.form.getRawValue()).toEqual({
+        displayName: 'Rider',
+        email: testUser.email,
+        password: '',
+        confirm: '',
+      });
     });
 
     it('shows safe copy for a conflict', async () => {
@@ -380,6 +431,8 @@ describe('Account pages', () => {
       await settle(fixture);
       expect(api['forgotPassword']).toHaveBeenCalledWith('rider@example.test');
       expect(text()).toContain('If an account uses that address');
+      await page.resend();
+      expect(api['forgotPassword']).toHaveBeenCalledOnce();
     });
 
     it('change email: requests a confirmation link for the new address', async () => {

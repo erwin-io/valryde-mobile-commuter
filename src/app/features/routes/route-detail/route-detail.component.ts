@@ -77,6 +77,10 @@ export class RouteDetailComponent {
     const route = this.route();
     return !!route && this.favorites.favorites().some((f) => f.routeId === route.id);
   });
+  protected readonly canUpdateFavoriteDirection = computed(() => {
+    const route = this.route(), direction = this.direction();
+    return !!route && !!direction && this.favorites.favorites().some(f => f.routeId === route.id && f.directionId !== direction.id);
+  });
   protected readonly errorText = computed(() => {
     const s = this.state();
     return failureCopy(s.status === 'error' ? s.failure : { kind: 'unavailable' });
@@ -89,6 +93,15 @@ export class RouteDetailComponent {
   constructor() {
     addIcons({ closeOutline, flagOutline, radioButtonOnOutline, star, starOutline });
     void this.favorites.load();
+  }
+
+  async savePreferredDirection(): Promise<void> {
+    const route = this.route(), direction = this.direction();
+    if (!route || !direction || !this.canUpdateFavoriteDirection()) return;
+    try {
+      await this.favorites.save(route.id, direction.id);
+      this.favoriteNotice.set('Preferred direction updated.');
+    } catch { this.favoriteNotice.set('Couldn’t save preferred direction. Please try again.'); }
   }
 
   /** Saves the route with the direction currently shown, or removes it. Device-local only. */

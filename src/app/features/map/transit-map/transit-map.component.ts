@@ -19,6 +19,7 @@ import type { FeatureCollection } from 'geojson';
 import { AttributionControl, GeoJSONSource, Map as MapLibreMap, MapOptions, setWorkerUrl } from 'maplibre-gl';
 import { StatePanelComponent } from '../../../shared/state-panel/state-panel.component';
 import { LngLat } from '../location.service';
+import { directionSymbol, jeepneySymbol } from './map-symbols';
 
 export type MapState = 'initializing' | 'ready' | 'style-error';
 
@@ -30,6 +31,8 @@ export type MapLike = Pick<
   | 'stop'
   | 'easeTo'
   | 'fitBounds'
+  | 'getBounds'
+  | 'addImage'
   | 'addSource'
   | 'addControl'
   | 'addLayer'
@@ -61,6 +64,11 @@ const VEHICLE_LABEL_LAYER = 'valryde-vehicle-label';
 const ROUTE_SOURCE = 'valryde-route';
 const ROUTE_CASING_LAYER = 'valryde-route-casing';
 const ROUTE_LINE_LAYER = 'valryde-route-line';
+const ROUTE_ARROW_LAYER = 'valryde-route-arrows';
+const ENDPOINT_SOURCE = 'valryde-route-endpoints';
+const PLACE_SOURCE = 'valryde-selected-place';
+export interface MapViewport { west: number; south: number; east: number; north: number; }
+export interface MapPlace { position: LngLat; label: string; bounds?: MapViewport; }
 
 /** Owns the MapLibre instance, its lifecycle, and declarative layer updates. No HTTP or business rules. */
 @Component({
@@ -79,6 +87,7 @@ export class TransitMapComponent {
   readonly selectedVehicleId = input<string | null>(null);
   readonly vehicleSelected = output<string>();
   readonly routeLine = input<RouteLine | null>(null);
+  readonly selectedPlace = input<MapPlace | null>(null);
   /** Pixels hidden by overlays at the bottom (e.g. a sheet), used when fitting a route. */
   readonly bottomInset = input(0);
   /** Whether the Ionic Map tab is visible. Hidden tabs stop camera work until re-entry. */
@@ -97,6 +106,7 @@ export class TransitMapComponent {
   private animationFrame?: number;
   private map?: MapLike;
   private fittedRouteId?: string;
+  private fittedPlace?: MapPlace;
 
   constructor() {
     const destroyRef = inject(DestroyRef);
@@ -106,7 +116,7 @@ export class TransitMapComponent {
         if (!this.active()) return;
         this.map?.resize();
         // A route chosen while this tab was hidden is fitted once the map becomes visible.
-        if (this.state() === 'ready') this.fitRouteIfNeeded();
+        if (this.state() === 'ready') { this.fitRouteIfNeeded(); this.fitPlaceIfNeeded(); }
       });
       observer.observe(this.container().nativeElement);
       destroyRef.onDestroy(() => observer.disconnect());
@@ -137,6 +147,12 @@ export class TransitMapComponent {
     });
 
     effect(() => {
+      const place = this.selectedPlace();
+      if (this.state() === 'ready') this.renderPlace(place);
+      this.fitPlaceIfNeeded();
+    });
+
+    effect(() => {
       const line = this.routeLine();
       if (this.state() === 'ready') this.renderRoute(line);
     });
@@ -150,6 +166,7 @@ export class TransitMapComponent {
       }
       this.map.resize();
       this.fitRouteIfNeeded();
+      this.fitPlaceIfNeeded();
     });
 
     effect(() => {
@@ -172,9 +189,19 @@ export class TransitMapComponent {
     this.map?.easeTo({ center: position, ...(keepZoom ? {} : { zoom: 15 }), duration: reduceMotion ? 0 : 600 });
   }
 
+  /** Only read the current viewport when the user explicitly searches this area. */
+  viewport(): MapViewport | null {
+    if (!this.map || this.state() !== 'ready') return null;
+    const bounds = this.map.getBounds();
+    const west = bounds.getWest(), south = bounds.getSouth(), east = bounds.getEast(), north = bounds.getNorth();
+    if (![west, south, east, north].every(Number.isFinite) || west < -180 || east > 180 || south < -90 || north > 90 || east <= west || north <= south) return null;
+    return { west, south, east, north };
+  }
+
   private init(): void {
     this.state.set('initializing');
     this.fittedRouteId = undefined;
+    this.fittedPlace = undefined;
     const map = this.createMap({
       container: this.container().nativeElement,
       style: this.styleUrl(),
@@ -204,23 +231,48 @@ export class TransitMapComponent {
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { 'line-color': '#0B6E4F', 'line-width': 5 },
       });
+      map.addImage('valryde-direction-arrow', directionSymbol(), { sdf: true });
+      map.addLayer({
+        id: ROUTE_ARROW_LAYER, source: ROUTE_SOURCE, type: 'symbol',
+        layout: { 'symbol-placement': 'line', 'symbol-spacing': 84, 'icon-image': 'valryde-direction-arrow',
+          'icon-size': 0.45, 'icon-rotation-alignment': 'map', 'icon-keep-upright': false },
+        paint: { 'icon-color': '#FFFFFF', 'icon-halo-color': '#17211D', 'icon-halo-width': 1 },
+      });
+      map.addSource(ENDPOINT_SOURCE, { type: 'geojson', data: emptyCollection() });
+      map.addLayer({
+        id: ENDPOINT_SOURCE, source: ENDPOINT_SOURCE, type: 'circle',
+        paint: { 'circle-radius': 11, 'circle-color': '#FFFFFF', 'circle-stroke-color': ['get', 'color'], 'circle-stroke-width': 3 },
+      });
+      map.addLayer({
+        id: `${ENDPOINT_SOURCE}-label`, source: ENDPOINT_SOURCE, type: 'symbol',
+        layout: { 'text-field': ['get', 'label'], 'text-size': 13, 'text-font': ['Noto Sans Regular'], 'text-allow-overlap': true },
+        paint: { 'text-color': '#17211D' },
+      });
+      map.addImage('valryde-jeepney', jeepneySymbol(), { sdf: true });
       map.addSource(VEHICLE_SOURCE, { type: 'geojson', data: emptyCollection() });
       map.addLayer({
-        id: VEHICLE_SOURCE, source: VEHICLE_SOURCE, type: 'circle',
+        id: VEHICLE_SOURCE, source: VEHICLE_SOURCE, type: 'symbol',
+        layout: {
+          'icon-image': 'valryde-jeepney', 'icon-size': ['case', ['get', 'selected'], 1.05, 0.78],
+          'icon-rotate': ['get', 'heading'], 'icon-rotation-alignment': 'map',
+          'icon-allow-overlap': true, 'icon-ignore-placement': true,
+        },
         paint: {
-          'circle-radius': ['case', ['get', 'selected'], 11, 8],
-          'circle-color': ['get', 'color'],
-          'circle-opacity': ['match', ['get', 'tier'], 'estimated', 0.6, 'snapshot', 0.85, 1],
-          'circle-stroke-color': ['match', ['get', 'tier'], 'estimated', '#5E6B65', 'snapshot', '#175CD3', '#FFFFFF'],
-          'circle-stroke-width': ['case', ['get', 'selected'], 4, 2],
+          'icon-color': ['get', 'color'],
+          'icon-opacity': ['match', ['get', 'tier'], 'estimated', 0.65, 'snapshot', 0.85, 1],
+          'icon-halo-color': ['case', ['get', 'selected'], '#17211D', ['match', ['get', 'tier'], 'estimated', '#5E6B65', 'snapshot', '#175CD3', '#FFFFFF']],
+          'icon-halo-width': ['case', ['get', 'selected'], 2.5, 1.6],
         },
       });
       map.addLayer({
         id: VEHICLE_LABEL_LAYER, source: VEHICLE_SOURCE, type: 'symbol',
-        layout: { 'text-field': ['get', 'label'], 'text-size': 11, 'text-offset': [0, 1.15],
+        layout: { 'text-field': ['get', 'label'], 'text-size': 11, 'text-offset': [0, 1.9],
           'text-anchor': 'top', 'text-font': ['Noto Sans Regular'], 'text-allow-overlap': false },
         paint: { 'text-color': '#17211D', 'text-halo-color': '#FFFFFF', 'text-halo-width': 1.5 },
       });
+      map.addSource(PLACE_SOURCE, { type: 'geojson', data: emptyCollection() });
+      map.addLayer({ id: PLACE_SOURCE, source: PLACE_SOURCE, type: 'circle', paint: { 'circle-radius': 9, 'circle-color': '#9A5A00', 'circle-stroke-width': 3, 'circle-stroke-color': '#FFFFFF' } });
+      map.addLayer({ id: `${PLACE_SOURCE}-label`, source: PLACE_SOURCE, type: 'symbol', layout: { 'text-field': ['get', 'label'], 'text-size': 12, 'text-offset': [0, 1.2], 'text-anchor': 'top', 'text-font': ['Noto Sans Regular'] }, paint: { 'text-color': '#17211D', 'text-halo-color': '#FFFFFF', 'text-halo-width': 1.5 } });
       map.addSource(USER_LOCATION_SOURCE, { type: 'geojson', data: emptyCollection() });
       map.addLayer({
         id: USER_LOCATION_SOURCE,
@@ -273,6 +325,25 @@ export class TransitMapComponent {
     );
   }
 
+  private renderPlace(place: MapPlace | null): void {
+    this.map?.getSource<GeoJSONSource>(PLACE_SOURCE)?.setData(place ? { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { label: place.label }, geometry: { type: 'Point', coordinates: place.position } }] } : emptyCollection());
+  }
+
+  private fitPlaceIfNeeded(): void {
+    const place = this.selectedPlace();
+    if (!place) { this.fittedPlace = undefined; return; }
+    if (!this.active() || this.state() !== 'ready' || !this.map || place === this.fittedPlace || this.routeLine()) return;
+    const padding = { top: 176, left: 28, right: 78, bottom: this.bottomInset() + 28 };
+    const { clientWidth, clientHeight } = this.container().nativeElement;
+    if (clientHeight <= padding.top + padding.bottom || clientWidth <= padding.left + padding.right) return;
+    this.fittedPlace = place;
+    this.map.resize();
+    if (place.bounds) {
+      const { west, south, east, north } = place.bounds;
+      this.map.fitBounds([[west, south], [east, north]], { padding, maxZoom: 16, duration: 0 });
+    } else this.map.fitBounds([place.position, place.position], { padding, maxZoom: 15, duration: 0 });
+  }
+
   private renderRoute(line: RouteLine | null): void {
     const map = this.map;
     if (!map) return;
@@ -286,6 +357,11 @@ export class TransitMapComponent {
           }
         : emptyCollection(),
     );
+    const endpoints: FeatureCollection = line && line.coordinates.length >= 2 ? { type: 'FeatureCollection', features: [
+      { type: 'Feature', geometry: { type: 'Point', coordinates: line.coordinates[0]! }, properties: { label: 'A', color: line.color } },
+      { type: 'Feature', geometry: { type: 'Point', coordinates: line.coordinates.at(-1)! }, properties: { label: 'B', color: line.color } },
+    ] } : emptyCollection();
+    map.getSource<GeoJSONSource>(ENDPOINT_SOURCE)?.setData(endpoints);
     if (!line) {
       this.fittedRouteId = undefined;
       return;
@@ -298,7 +374,7 @@ export class TransitMapComponent {
   private fitRouteIfNeeded(): void {
     const line = this.routeLine();
     if (!this.active() || !this.map || !line || this.fittedRouteId === line.id) return;
-    const padding = { top: 88, left: 32, right: 32, bottom: this.bottomInset() + 32 };
+    const padding = { top: 176, left: 28, right: 78, bottom: this.bottomInset() + 32 };
     const { clientWidth, clientHeight } = this.container().nativeElement;
     // A hidden or mid-transition tab has no usable size; MapLibre would silently skip the fit.
     if (clientHeight <= padding.top + padding.bottom || clientWidth <= padding.left + padding.right) return;
@@ -318,7 +394,7 @@ export class TransitMapComponent {
         type: 'Feature',
         properties: {
           jeepneyId: row.jeepneyId, tier: row.tier, color: row.colorHex ?? '#5E6B65',
-          selected: row.jeepneyId === selected, label: routeCode,
+          selected: row.jeepneyId === selected, label: routeCode, heading: row.position.heading,
         },
         geometry: { type: 'Point', coordinates: position },
       })),
