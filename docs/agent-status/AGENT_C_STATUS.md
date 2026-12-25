@@ -1,5 +1,11 @@
 # VALRYDE — Agent C Status
 
+## Consistent native outlined fields (2026-12-26, PHT)
+
+- Owner-approved Commuter-wide outline refinement based on SeeFix Reporter main `4a55a1f`: 2 px borders and 10 px radius, native Material floating labels, valid/focused highlight from Ionic primary, touched-invalid danger state preserved.
+- All outlined form inputs and city selection use native Ionic Material mode, including coordinate picking; the old account-only border and highlight overrides are removed. No API, dependency, theme palette, or authentication behavior changes.
+- Cloud verification: 303 application tests, 4 structure/config checks, lint, strict typecheck, production build; Chromium 320/390/430 px confirmed idle, focused, populated, invalid, register, recovery and coordinate-picker states. Physical-device acceptance remains with the owner.
+
 ## Commuter MVP development resumed (2026-12-23, 14:05 PHT)
 
 - Owner directed development of #22-37 with native Ionic/Capacitor mobile UX, public design references, actual visual review, and 30-minute status updates. Existing checklist: #24-28 accepted (5/16); other commuter rows are under implementation or acceptance.

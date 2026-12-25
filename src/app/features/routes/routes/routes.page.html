@@ -103,8 +103,9 @@
           } @else {
             <ion-select
               label="Choose a city"
-              labelPlacement="stacked"
+              labelPlacement="floating"
               fill="outline"
+              mode="md"
               [value]="cityId()"
               (ionChange)="chooseCity($event.detail.value)"
             >

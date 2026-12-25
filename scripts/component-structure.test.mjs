@@ -88,3 +88,17 @@ test('production Angular components use external templates, component folders an
   }
   assert.ok(count >= 19, `Expected at least the 19 production Angular components, found ${count}`);
 });
+
+test('outlined Ionic fields use native floating labels and Material mode', () => {
+  let count = 0;
+  for (const file of files(appRoot).filter((entry) => entry.endsWith('.html'))) {
+    const template = fs.readFileSync(file, 'utf8');
+    for (const [tag] of template.matchAll(/<ion-(?:input|textarea|select)\b[^>]*>/g)) {
+      if (!/\bfill="outline"/.test(tag)) continue;
+      count++;
+      assert.match(tag, /\blabelPlacement="floating"/, file);
+      assert.match(tag, /\bmode="md"/, file);
+    }
+  }
+  assert.ok(count > 0, 'Expected outlined form fields');
+});

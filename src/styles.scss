@@ -27,3 +27,14 @@
   --ion-background-color: #f4f6f5;
   --ion-text-color: #17211d;
 }
+
+/* Material outlined controls: reference SeeFix Reporter, using VALRYDE's live Ionic theme.
+ * Ionic owns the label notch, focus, validation and accessibility states. */
+:is(ion-input, ion-textarea, ion-select)[fill="outline"] {
+  --border-width: 2px !important;
+  --border-radius: 10px !important;
+  --highlight-height: 2px;
+  --highlight-color-focused: var(--ion-color-primary);
+  --highlight-color-valid: var(--ion-color-primary);
+  --highlight-color-invalid: var(--ion-color-danger);
+}

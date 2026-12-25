@@ -46,10 +46,6 @@ ion-header::after {
 }
 .account-form ion-input {
   --background: var(--valryde-surface);
-  --border-color: var(--valryde-border);
-  --border-radius: 12px;
-  --highlight-color-focused: var(--ion-color-primary);
-  --highlight-color-invalid: var(--ion-color-danger);
   min-width: 0;
 }
 .message {

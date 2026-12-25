@@ -9,9 +9,9 @@
     }
   </div>
   <div class="coordinates">
-    <ion-input label="Latitude" labelPlacement="stacked" fill="outline" inputmode="decimal"
+    <ion-input label="Latitude" labelPlacement="floating" fill="outline" mode="md" inputmode="decimal"
       [value]="latitude()" (ionInput)="editCoordinate('lat', $event.detail.value)" />
-    <ion-input label="Longitude" labelPlacement="stacked" fill="outline" inputmode="decimal"
+    <ion-input label="Longitude" labelPlacement="floating" fill="outline" mode="md" inputmode="decimal"
       [value]="longitude()" (ionInput)="editCoordinate('lng', $event.detail.value)" />
   </div>
   @if (!position()) { <ion-note color="warning" role="status">Enter a valid point in the Philippines.</ion-note> }
