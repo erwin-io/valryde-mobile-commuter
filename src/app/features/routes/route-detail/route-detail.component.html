@@ -10,6 +10,7 @@
         <ion-buttons slot="end">
           <!-- ion-button copies aria-* into its shadow button only once, so each state gets its own button. -->
           @if (route()) {
+            <ion-button aria-label="Refresh official route" (click)="retry.emit()"><ion-icon slot="icon-only" name="refresh-outline" aria-hidden="true" /></ion-button>
             @if (isFavorite()) {
               <ion-button aria-label="Remove from favorites" aria-pressed="true" (click)="toggleFavorite()">
                 <ion-icon slot="icon-only" name="star" aria-hidden="true" />
@@ -61,21 +62,24 @@
             @if (r.description) {
               <p class="description">{{ r.description }}</p>
             }
-            @if (r.directions.length === 0) {
+            @if (activeDirections().length === 0) {
               <app-state-panel
                 icon="bus-outline"
                 title="No active direction"
                 body="This route has no direction in service right now."
               />
             } @else {
-              @if (r.directions.length > 1) {
+              @if (!direction()) {
+                <ion-note class="note" role="status">The previously selected direction is not in service. Choose an active direction.</ion-note>
+              }
+              @if (activeDirections().length > 1 || !direction()) {
                 <ion-segment
                   class="directions"
                   aria-label="Route direction"
                   [value]="direction()?.id"
                   (ionChange)="directionChange.emit($any($event.detail.value))"
                 >
-                  @for (d of r.directions; track d.id) {
+                  @for (d of activeDirections(); track d.id) {
                     <ion-segment-button [value]="d.id">
                       <ion-label>{{ d.directionLabel }}</ion-label>
                     </ion-segment-button>

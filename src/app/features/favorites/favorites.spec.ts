@@ -300,9 +300,9 @@ describe('Route sheet favorite toggle', () => {
     fixture.autoDetectChanges();
     await settle(fixture);
 
-    // The star is the first header button when the route is ready (the close button is last).
-    const button = () => fixture.nativeElement.querySelectorAll('ion-buttons ion-button')[0] as HTMLElement;
-    expect(fixture.nativeElement.querySelectorAll('ion-buttons ion-button')).toHaveLength(2);
+    // Locate the existing favorite control by its accessible label, independently of refresh.
+    const button = () => ([...fixture.nativeElement.querySelectorAll('ion-buttons ion-button')] as HTMLElement[]).find(b => /(?:Save to|Remove from) favorites/.test(aria(b, 'aria-label') ?? ''))!;
+    expect(fixture.nativeElement.querySelectorAll('ion-buttons ion-button')).toHaveLength(3);
     expect(aria(button(), 'aria-label')).toBe('Save to favorites');
     await fixture.componentInstance.toggleFavorite();
     await settle(fixture);
@@ -329,7 +329,7 @@ describe('Route sheet favorite toggle', () => {
     await fixture.componentInstance.toggleFavorite();
     await settle(fixture);
     expect(fixture.nativeElement.textContent).toContain('Couldn’t update favorites on this device');
-    expect(aria(fixture.nativeElement.querySelectorAll('ion-buttons ion-button')[0], 'aria-label')).toBe(
+    expect(aria(([...fixture.nativeElement.querySelectorAll('ion-buttons ion-button')] as HTMLElement[]).find(b => aria(b, 'aria-label') === 'Save to favorites')!, 'aria-label')).toBe(
       'Save to favorites',
     );
   });

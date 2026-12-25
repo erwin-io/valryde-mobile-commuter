@@ -44,6 +44,8 @@ export type MapLike = Pick<
 /** A validated official route-direction line to draw (Admin-owned geometry and color). */
 export interface RouteLine {
   id: string;
+  /** Canonical direction revision supplied by the existing route endpoint. */
+  revision?: string;
   coordinates: LngLat[];
   color: string;
 }
@@ -87,6 +89,7 @@ export class TransitMapComponent {
   readonly selectedVehicleId = input<string | null>(null);
   readonly vehicleSelected = output<string>();
   readonly routeLine = input<RouteLine | null>(null);
+  readonly routeRevalidating = input(false);
   readonly selectedPlace = input<MapPlace | null>(null);
   /** Pixels hidden by overlays at the bottom (e.g. a sheet), used when fitting a route. */
   readonly bottomInset = input(0);
@@ -105,7 +108,7 @@ export class TransitMapComponent {
   private readonly motion = new VehicleMotion();
   private animationFrame?: number;
   private map?: MapLike;
-  private fittedRouteId?: string;
+  private fittedRouteKey?: string;
   private fittedPlace?: MapPlace;
 
   constructor() {
@@ -154,6 +157,7 @@ export class TransitMapComponent {
 
     effect(() => {
       const line = this.routeLine();
+      this.routeRevalidating();
       if (this.state() === 'ready') this.renderRoute(line);
     });
 
@@ -200,7 +204,7 @@ export class TransitMapComponent {
 
   private init(): void {
     this.state.set('initializing');
-    this.fittedRouteId = undefined;
+    this.fittedRouteKey = undefined;
     this.fittedPlace = undefined;
     const map = this.createMap({
       container: this.container().nativeElement,
@@ -363,22 +367,24 @@ export class TransitMapComponent {
     ] } : emptyCollection();
     map.getSource<GeoJSONSource>(ENDPOINT_SOURCE)?.setData(endpoints);
     if (!line) {
-      this.fittedRouteId = undefined;
+      if (!this.routeRevalidating()) this.fittedRouteKey = undefined;
       return;
     }
     map.setPaintProperty(ROUTE_LINE_LAYER, 'line-color', line.color);
     this.fitRouteIfNeeded();
   }
 
-  /** Fits once per direction so the user's own panning is not undone by unrelated updates. */
+  /** Fit each actual direction revision once; unchanged refreshes preserve the viewer's pan. */
   private fitRouteIfNeeded(): void {
     const line = this.routeLine();
-    if (!this.active() || !this.map || !line || this.fittedRouteId === line.id) return;
+    if (!this.active() || !this.map || !line) return;
+    const key = JSON.stringify([line.id, line.revision ?? '']);
+    if (this.fittedRouteKey === key) return;
     const padding = { top: 176, left: 28, right: 78, bottom: this.bottomInset() + 32 };
     const { clientWidth, clientHeight } = this.container().nativeElement;
     // A hidden or mid-transition tab has no usable size; MapLibre would silently skip the fit.
     if (clientHeight <= padding.top + padding.bottom || clientWidth <= padding.left + padding.right) return;
-    this.fittedRouteId = line.id;
+    this.fittedRouteKey = key;
     // The route can arrive before the ResizeObserver runs for a tab that just became visible; MapLibre
     // still has the hidden (0×0) canvas size then, and fitBounds would silently do nothing.
     this.map.resize();

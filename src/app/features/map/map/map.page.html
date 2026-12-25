@@ -7,6 +7,7 @@
         [zoom]="config.defaultZoom"
         [userLocation]="userLocation()"
         [routeLine]="selection.line()"
+        [routeRevalidating]="selection.revalidating()"
         [selectedPlace]="selectedPlace()"
         [vehicles]="mapVehicles()"
         [routeCode]="routeCode()"
@@ -80,7 +81,7 @@
               (retry)="selection.retry()"
               (closed)="closeRoute()"
             >
-            @if (state.status === 'ready' && selection.direction()) {
+            @if (state.status === 'ready' && selection.direction() && currentRoute()) {
               <section class="tracking-card" aria-label="Jeepney tracking">
                 <div class="tracking-title">
                   <h2>Jeepneys on this route</h2>

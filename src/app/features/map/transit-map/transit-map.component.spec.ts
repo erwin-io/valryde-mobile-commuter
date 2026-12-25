@@ -233,6 +233,27 @@ describe('TransitMapComponent', () => {
     expect(maps[0].fitBounds).toHaveBeenCalledOnce();
   });
 
+  it('hides the route during revalidation, fits a changed same-ID revision once, and preserves pan for unchanged revision', async () => {
+    const fixture = await render();
+    const first = { ...line, revision: '2026-12-25T00:00:00Z' };
+    fixture.componentRef.setInput('routeLine', first);
+    maps[0].emit('load');
+    await fixture.whenStable();
+    fixture.componentRef.setInput('routeRevalidating', true);
+    fixture.componentRef.setInput('routeLine', null);
+    await fixture.whenStable();
+    expect(maps[0].data['valryde-route'].features).toEqual([]);
+    fixture.componentRef.setInput('routeLine', { ...first });
+    fixture.componentRef.setInput('routeRevalidating', false);
+    await fixture.whenStable();
+    expect(maps[0].fitBounds).toHaveBeenCalledOnce();
+    const changed: RouteLine = { ...first, revision: '2026-12-25T01:00:00Z', coordinates: [[123.86, 10.26], [123.92, 10.34]] };
+    fixture.componentRef.setInput('routeLine', changed);
+    await fixture.whenStable();
+    expect(maps[0].data['valryde-route'].features).toEqual([expect.objectContaining({ geometry: { type: 'LineString', coordinates: changed.coordinates } })]);
+    expect(maps[0].fitBounds).toHaveBeenCalledTimes(2);
+  });
+
   it('defers the fit while the map tab is hidden, then fits once it has a size', async () => {
     size = { width: 0, height: 0 };
     const fixture = await render();

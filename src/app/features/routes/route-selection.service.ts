@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
-import { Subscription } from 'rxjs';
+import { Subscription, take } from 'rxjs';
 import { toApiFailure } from '../../core/api-failure';
 import { ConnectivityService } from '../../core/connectivity.service';
 import { RouteLine } from '../map/transit-map/transit-map.component';
@@ -17,9 +17,13 @@ export class RouteSelectionService {
   private readonly connectivity = inject(ConnectivityService);
   private request?: Subscription;
   private routeId: string | null = null;
+  private visible = true;
+  private running = false;
+  private epoch = 0;
+  readonly revalidating = signal(false);
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.request?.unsubscribe());
+    inject(DestroyRef).onDestroy(() => this.cancel());
     let wasOnline = this.connectivity.online();
     effect(() => {
       const online = this.connectivity.online();
@@ -28,10 +32,7 @@ export class RouteSelectionService {
       if (!recovered) return;
       // React only to a real offline -> online transition. Reading request state as a dependency
       // would cause a retry loop when navigator is online but the API still cannot be reached.
-      untracked(() => {
-        const state = this.state();
-        if (state?.status === 'ready' && state.savedAt !== undefined) this.retry();
-      });
+      untracked(() => this.revalidate());
     });
   }
 
@@ -42,8 +43,11 @@ export class RouteSelectionService {
   readonly direction = computed(() => {
     const s = this.state();
     if (s?.status !== 'ready') return null;
-    const { directions } = s.route;
-    return directions.find((d) => d.id === this.directionId()) ?? directions[0] ?? null;
+    const directions = s.route.directions.filter((d) => d.status === 'ACTIVE');
+    // An explicitly picked stable slot may not be active in the applied operating plan.
+    // Do not silently subscribe to a different direction.
+    const selected = this.directionId();
+    return selected ? directions.find((d) => d.id === selected) ?? null : directions[0] ?? null;
   });
 
   readonly line = computed<RouteLine | null>(() => {
@@ -52,40 +56,80 @@ export class RouteSelectionService {
     if (s?.status !== 'ready' || !direction) return null;
     const coordinates = drawableCoordinates(direction.geometry);
     return coordinates
-      ? { id: direction.id, coordinates, color: routeColor(s.route.routeColorHex) }
+      ? { id: direction.id, revision: direction.updatedAt, coordinates, color: routeColor(s.route.routeColorHex) }
       : null;
   });
 
   select(routeId: string | null, directionId: string | null): void {
     this.directionId.set(directionId);
     if (routeId === this.routeId) return;
+    this.cancel();
     this.routeId = routeId;
-    this.request?.unsubscribe();
+    this.revalidating.set(false);
     if (!routeId) {
       this.state.set(null);
       return;
     }
     this.state.set({ status: 'loading' });
-    this.request = this.routes.get(routeId).subscribe({
-      next: (route) => this.state.set({ status: 'ready', route }),
-      error: (error) => {
-        const failure = toApiFailure(error);
-        // The route id is the only input, so a 400 (e.g. a malformed deep link) means "no such route".
-        if (error instanceof HttpErrorResponse && error.status === 400) failure.kind = 'not-found';
-        // Offline or timed out: fall back to an unexpired saved copy, clearly labelled as such.
-        const saved = failure.kind === 'network' ? this.cache.detail(routeId) : null;
-        this.state.set(
-          saved
-            ? { status: 'ready', route: saved.value, savedAt: saved.savedAt }
-            : { status: 'error', failure },
-        );
-      },
-    });
+    if (this.visible) this.load(routeId);
+  }
+
+  /** Called only for a real page/foreground transition. Never poll on telemetry. */
+  activate(): void {
+    if (this.visible) return;
+    this.visible = true;
+    this.revalidate();
+  }
+
+  deactivate(): void {
+    if (!this.visible) return;
+    this.visible = false;
+    this.cancel();
+  }
+
+  revalidate(): void {
+    if (!this.visible || !this.routeId || this.running) return;
+    // The implicit first direction becomes the current stable slot once shown, so a plan
+    // changing labels/order does not switch the viewer to another direction on refresh.
+    if (!this.directionId()) this.directionId.set(this.direction()?.id ?? null);
+    this.revalidating.set(true);
+    this.state.set({ status: 'loading' });
+    this.load(this.routeId);
   }
 
   retry(): void {
-    const routeId = this.routeId;
-    this.routeId = null;
-    this.select(routeId, this.directionId());
+    this.revalidate();
+  }
+
+  private cancel(): void {
+    this.epoch++;
+    this.running = false;
+    this.request?.unsubscribe();
+    this.request = undefined;
+  }
+
+  private load(routeId: string): void {
+    const epoch = ++this.epoch;
+    this.running = true;
+    this.request = this.routes.get(routeId).pipe(take(1)).subscribe({
+      next: (route) => {
+        if (epoch !== this.epoch) return;
+        this.running = false;
+        this.state.set({ status: 'ready', route });
+        this.revalidating.set(false);
+      },
+      error: (error) => {
+        if (epoch !== this.epoch) return;
+        this.running = false;
+        const failure = toApiFailure(error);
+        if (error instanceof HttpErrorResponse && error.status === 400) failure.kind = 'not-found';
+        // A saved geometry is display-only and labeled offline. It never authorizes live tracking.
+        const saved = failure.kind === 'network' ? this.cache.detail(routeId) : null;
+        this.state.set(saved
+          ? { status: 'ready', route: saved.value, savedAt: saved.savedAt }
+          : { status: 'error', failure });
+        this.revalidating.set(false);
+      },
+    });
   }
 }

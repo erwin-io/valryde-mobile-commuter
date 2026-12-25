@@ -110,9 +110,10 @@ export class MapPage {
     const state = this.selection.state();
     return state?.status === 'ready' ? state.route.routeCode : '';
   });
+  protected readonly currentRoute = computed(() => { const state = this.selection.state(); return state?.status === 'ready' && state.savedAt === undefined; });
   readonly mapVehicles = computed(() => {
     const id = this.selection.direction()?.id;
-    if (!this.active() || !this.foreground() || !this.signedIn() || !id) return [];
+    if (!this.active() || !this.foreground() || !this.signedIn() || !this.currentRoute() || !id) return [];
     if (this.shareNearby()) {
       const view = this.adaptive();
       if (view.status === 'available') return sortVisibleVehicles(view.vehicles.filter(row => row.directionId === id));
@@ -152,6 +153,7 @@ export class MapPage {
   protected readonly tracking = signal<TrackingView | null>(null);
 
   constructor() {
+    if (document.hidden) this.selection.deactivate();
     const http = inject(HttpClient, { optional: true });
     const session = this.session;
     effect(onCleanup => {
@@ -160,7 +162,7 @@ export class MapPage {
       const nearby = this.shareNearby();
       const fallback = this.fallbackMode();
       this.tracking.set(null);
-      if (!http || !this.active() || !this.foreground() || (nearby && !fallback) || !id || !user?.roles.includes('COMMUTER')) return;
+      if (!http || !this.active() || !this.foreground() || !this.currentRoute() || (nearby && !fallback) || !id || !user?.roles.includes('COMMUTER')) return;
       const path = `${this.config.apiBaseUrl}/tracking/route-directions/${encodeURIComponent(id)}/vehicles`;
       const subscription = scopedTracking(() => http.get<unknown>(path, {
         context: new HttpContext().set(REQUIRES_AUTH, true),
@@ -179,7 +181,7 @@ export class MapPage {
       const id = this.selection.direction()?.id;
       const user = session?.user();
       this.adaptive.set({ status: 'connecting', vehicles: [] });
-      if (!this.shareNearby() || !this.foreground() || !this.active() || !id || !session ||
+      if (!this.shareNearby() || !this.foreground() || !this.active() || !this.currentRoute() || !id || !session ||
           !user?.roles.includes('COMMUTER') || !this.config.trackingPreviewWsEndpoint) return;
       const subscription = adaptiveTrackingView({
         endpoint: this.config.trackingPreviewWsEndpoint, trustedPreviewOrigin: this.config.trackingPreviewWsTrustedOrigin,
@@ -190,7 +192,7 @@ export class MapPage {
     // New direction/account/hide never carries a selected jeepney or consent to a different account.
     let displayedScope = '';
     effect(() => {
-      const key = (session?.user()?.id ?? '') + ':' + (this.selection.direction()?.id ?? '');
+      const key = (session?.user()?.id ?? '') + ':' + (this.selection.direction()?.id ?? '') + ':' + (this.selection.direction()?.updatedAt ?? '');
       if (displayedScope !== key) {
         displayedScope = key;
         untracked(() => { this.selectedVehicleId.set(null); this.listLimit.set(25); });
@@ -198,7 +200,7 @@ export class MapPage {
     });
     effect(() => {
       const user = session?.user();
-      if (session && this.sharingUserId && this.shareNearby() && (!user?.roles.includes('COMMUTER') || user.id !== this.sharingUserId))
+      if (session && this.sharingUserId && this.shareNearby() && ((!this.currentRoute() && this.selection.state()?.status !== 'loading') || !user?.roles.includes('COMMUTER') || user.id !== this.sharingUserId))
         untracked(() => this.revokeNearby());
     });
     const resize = () => this.viewportHeight.set(window.innerHeight);
@@ -206,8 +208,11 @@ export class MapPage {
     inject(DestroyRef).onDestroy(() => window.removeEventListener('resize', resize));
     const visibility = () => {
       this.foreground.set(!document.hidden);
-      if (document.hidden) { this.revokeNearby(); this.locateRequest++; this.locating.set(false); this.stopFollowing(); this.nearbyRequest?.unsubscribe(); if (this.nearbyState() === 'loading') this.nearbyState.set('idle'); }
-      else if (this.active() && !this.selection.state() && this.nearbyState() === 'idle') this.loadNearby();
+      if (document.hidden) { this.selection.deactivate(); this.revokeNearby(); this.locateRequest++; this.locating.set(false); this.stopFollowing(); this.nearbyRequest?.unsubscribe(); if (this.nearbyState() === 'loading') this.nearbyState.set('idle'); }
+      else if (this.active()) {
+        this.selection.activate();
+        if (!this.selection.state() && this.nearbyState() === 'idle') this.loadNearby();
+      }
     };
     document.addEventListener('visibilitychange', visibility);
     inject(DestroyRef).onDestroy(() => document.removeEventListener('visibilitychange', visibility));
@@ -241,7 +246,7 @@ export class MapPage {
 
   async toggleNearby(): Promise<void> {
     if (this.shareNearby()) { this.revokeNearby(); return; }
-    if (this.enablingNearby() || !this.signedIn() || !this.active() || !this.foreground() || !this.selection.direction()) return;
+    if (this.enablingNearby() || !this.signedIn() || !this.active() || !this.foreground() || !this.currentRoute() || !this.selection.direction()) return;
     this.enablingNearby.set(true);
     try {
       const userId = this.session?.user()?.id;
@@ -385,6 +390,7 @@ export class MapPage {
   /** Ionic lifecycle: the Map tab is (again) the visible page. */
   ionViewWillEnter(): void {
     this.active.set(true);
+    if (!document.hidden) this.selection.activate();
     // The restored route query drives authorized fetching; consume the one-shot UI
     // continuation without enabling nearby share or another location operation.
     this.continuation.take('map');
@@ -395,6 +401,7 @@ export class MapPage {
   /** Ionic lifecycle: hide the route sheet before another tab shows. */
   ionViewWillLeave(): void {
     this.active.set(false);
+    this.selection.deactivate();
     this.nearbyRequest?.unsubscribe();
     if (this.nearbyState() === 'loading') this.nearbyState.set('idle');
     this.revokeNearby();

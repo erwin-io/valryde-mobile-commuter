@@ -14,7 +14,7 @@ import { IonSkeletonText } from '@ionic/angular/ion-skeleton-text';
 import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { addIcons } from 'ionicons';
-import { closeOutline, flagOutline, radioButtonOnOutline, star, starOutline } from 'ionicons/icons';
+import { closeOutline, flagOutline, radioButtonOnOutline, refreshOutline, star, starOutline } from 'ionicons/icons';
 import { ApiFailure, failureCopy } from '../../../core/api-failure';
 import { StatePanelComponent } from '../../../shared/state-panel/state-panel.component';
 import { FavoritesService, MAX_FAVORITES } from '../../favorites/favorites.service';
@@ -66,6 +66,7 @@ export class RouteDetailComponent {
     const s = this.state();
     return s.status === 'ready' ? s.route : null;
   });
+  protected readonly activeDirections = computed(() => this.route()?.directions.filter(d => d.status === 'ACTIVE') ?? []);
   protected readonly savedLabel = savedAtLabel;
   protected readonly savedAt = computed(() => {
     const s = this.state();
@@ -91,7 +92,7 @@ export class RouteDetailComponent {
   });
 
   constructor() {
-    addIcons({ closeOutline, flagOutline, radioButtonOnOutline, star, starOutline });
+    addIcons({ closeOutline, flagOutline, radioButtonOnOutline, refreshOutline, star, starOutline });
     void this.favorites.load();
   }
 

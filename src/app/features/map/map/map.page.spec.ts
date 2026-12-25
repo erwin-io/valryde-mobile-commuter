@@ -25,6 +25,7 @@ class FakeTransitMap {
   readonly selectedVehicleId = input<string | null>(null);
   readonly vehicleSelected = output<string>();
   readonly routeLine = input<unknown>(null);
+  readonly routeRevalidating = input(false);
   readonly selectedPlace = input<unknown>(null);
   viewport = vi.fn(() => ({ west:123.8,south:10.2,east:123.95,north:10.4 }));
   readonly bottomInset = input(0);
