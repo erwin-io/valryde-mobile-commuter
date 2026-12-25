@@ -87,7 +87,7 @@
                 </ion-segment>
               }
               @if (canUpdateFavoriteDirection()) {
-                <ion-button class="preferred-action" fill="outline" size="small" (click)="savePreferredDirection()">Save as preferred direction</ion-button>
+                <ion-button class="preferred-action" expand="block" fill="outline" (click)="savePreferredDirection()">Save as preferred direction</ion-button>
               }
               <ng-content />
               @if (direction(); as d) {

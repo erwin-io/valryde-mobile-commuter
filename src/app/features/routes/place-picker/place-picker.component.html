@@ -17,7 +17,7 @@
   @if (!position()) { <ion-note color="warning" role="status">Enter a valid point in the Philippines.</ion-note> }
   @if (hasMap()) { <ion-button fill="clear" [disabled]="!position()" (click)="centerCoordinates()">Center entered coordinates</ion-button> }
   <div class="actions">
-    <ion-button fill="outline" (click)="cancelled.emit()">Cancel</ion-button>
-    <ion-button [disabled]="!position()" (click)="confirm()">Confirm location</ion-button>
+    <ion-button expand="block" fill="outline" (click)="cancelled.emit()">Cancel</ion-button>
+    <ion-button expand="block" [disabled]="!position()" (click)="confirm()">Confirm location</ion-button>
   </div>
 </section>

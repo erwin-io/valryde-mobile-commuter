@@ -17,6 +17,7 @@
   --valryde-warning: #9a5a00;
   --valryde-danger: #b42318;
   --valryde-info: #175cd3;
+  --valryde-action-radius: 12px;
 
   --ion-color-primary: #0b6e4f;
   --ion-color-primary-rgb: 11, 110, 79;
@@ -37,4 +38,23 @@
   --highlight-color-focused: var(--ion-color-primary);
   --highlight-color-valid: var(--ion-color-primary);
   --highlight-color-invalid: var(--ion-color-danger);
+}
+
+/* Shared native action shape and touch target; keep Ionic states, ripples and semantics.
+ * Search surfaces and circular map FABs have separate, purpose-specific styling. */
+ion-button {
+  --border-radius: var(--valryde-action-radius);
+  min-height: 44px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+ion-button:has(ion-icon[slot="icon-only"]) {
+  min-width: 44px;
+}
+
+ion-searchbar {
+  --border-radius: var(--valryde-action-radius);
+  --background: var(--valryde-surface);
+  --box-shadow: none;
 }

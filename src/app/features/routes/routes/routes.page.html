@@ -20,11 +20,13 @@
     <ion-refresher slot="fixed" (ionRefresh)="refresh($any($event.target))"
       ><ion-refresher-content
     /></ion-refresher>
-    <section class="overview">
-      <h1>Find your jeepney</h1>
-      <p>Find a route or choose a place to see nearby transit.</p>
-      <ion-button expand="block" fill="outline" (click)="openTrip()">Plan a direct trip</ion-button>
-    </section>
+    @if (!chosenPlace()) {
+      <section class="overview">
+        <h1>Find your jeepney</h1>
+        <p>Find a route or choose a place to see nearby transit.</p>
+        <ion-button expand="block" fill="outline" (click)="openTrip()">Plan a direct trip</ion-button>
+      </section>
+    }
     @if (notice()) {
       <ion-note class="message" role="status">{{ notice() }}</ion-note>
     }
@@ -53,16 +55,16 @@
             <ion-note>{{ place.attribution }}</ion-note>
           }
           <div class="place-actions">
-            <ion-button fill="outline" (click)="viewPlace(place)">View on map</ion-button>
-            <ion-button fill="outline" (click)="pickingPlace.set(true)">Adjust map pin</ion-button>
-            <ion-button (click)="planPlace(place, 'destination')">Directions</ion-button>
-            <ion-button fill="outline" (click)="planPlace(place, 'origin')"
-              >Use as start</ion-button
-            >
-            <ion-button fill="outline" (click)="nearbyPlace(place)">Nearby transit</ion-button>
-            <ion-button fill="outline" (click)="savePlace(place, 'place')">Save place</ion-button>
-            <ion-button fill="clear" (click)="savePlace(place, 'home')">Set Home</ion-button>
-            <ion-button fill="clear" (click)="savePlace(place, 'work')">Set Work</ion-button>
+            <ion-button class="place-main-action" expand="block" (click)="planPlace(place, 'destination')">Directions</ion-button>
+            <ion-button expand="block" fill="outline" (click)="viewPlace(place)">View on map</ion-button>
+            <ion-button expand="block" fill="outline" (click)="pickingPlace.set(true)">Adjust map pin</ion-button>
+            <ion-button expand="block" fill="outline" (click)="nearbyPlace(place)">Nearby transit</ion-button>
+            <ion-button expand="block" fill="outline" (click)="planPlace(place, 'origin')">Use as start</ion-button>
+          </div>
+          <div class="place-save-actions" aria-label="Save this place">
+            <ion-button class="place-main-action" expand="block" fill="outline" (click)="savePlace(place, 'place')">Save place</ion-button>
+            <ion-button expand="block" fill="clear" (click)="savePlace(place, 'home')">Set Home</ion-button>
+            <ion-button expand="block" fill="clear" (click)="savePlace(place, 'work')">Set Work</ion-button>
           </div>
         </section>
       }

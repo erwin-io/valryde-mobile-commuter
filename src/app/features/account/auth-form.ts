@@ -15,15 +15,19 @@ const trimmedRequired: ValidatorFn = (control) =>
   String(control.value ?? '').trim() ? null : { required: true };
 
 export const emailValidators = [trimmedRequired, emailShape];
-export const passwordValidators = [
-  Validators.required,
-  Validators.minLength(12),
-  Validators.maxLength(128),
-];
+// JSON Schema counts Unicode code points, not UTF-16 code units. Never normalize passwords.
+const passwordLength: ValidatorFn = (control) => {
+  const actualLength = Array.from(String(control.value ?? '')).length;
+  if (!actualLength) return null; // required handles empty input.
+  if (actualLength < 8) return { minlength: { requiredLength: 8, actualLength } };
+  if (actualLength > 128) return { maxlength: { requiredLength: 128, actualLength } };
+  return null;
+};
+export const passwordValidators = [Validators.required, passwordLength];
 export const displayNameValidators = [trimmedRequired, Validators.maxLength(120)];
 
 export const EMAIL_ERROR = 'Enter a valid email address.';
-export const PASSWORD_ERROR = 'Use 12 to 128 characters.';
+export const PASSWORD_ERROR = 'Use 8 to 128 characters.';
 
 /** Group validator: `confirm` must equal `field`. */
 export function matching(field: string, confirm: string): ValidatorFn {

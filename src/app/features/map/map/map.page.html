@@ -163,9 +163,9 @@
                 <div class="nearby-summary"><span>{{ nearbyLabel() }}</span>
                   @if (nearbyState() === 'ready') { <ion-note>{{ nearbyTotal() }} official {{ nearbyTotal() === 1 ? 'route' : 'routes' }}</ion-note> }
                 </div>
-                <div class="nearby-actions">
-                  <ion-button fill="outline" (click)="searchMapArea()"><ion-icon slot="start" name="map-outline" aria-hidden="true" />Search this area</ion-button>
-                  <ion-button fill="outline" [disabled]="locating() || searchingNearMe()" (click)="searchNearMe()"><ion-icon slot="start" name="locate-outline" aria-hidden="true" />Near me</ion-button>
+                <div class="nearby-actions" aria-label="Choose a transit search area">
+                  <ion-button expand="block" (click)="searchMapArea()"><ion-icon slot="start" name="map-outline" aria-hidden="true" />Search this area</ion-button>
+                  <ion-button expand="block" fill="outline" [disabled]="locating() || searchingNearMe()" (click)="searchNearMe()"><ion-icon slot="start" name="locate-outline" aria-hidden="true" />Near me</ion-button>
                 </div>
                 @switch (nearbyState()) {
                   @case ('loading') { <div class="nearby-state" role="status"><ion-spinner name="crescent" aria-hidden="true" /><span>Finding official routes…</span></div> }

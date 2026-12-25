@@ -1,5 +1,10 @@
 # VALRYDE — Agent C Status
 
+## Map discovery and action layout refinement (2026-12-26, PHT)
+
+- Owner requested modern map-sheet controls and consistency across Commuter. References: [Transit nearby lines](https://help.transitapp.com/article/93-how-to-use-transit), [Transit, simplified](https://dribbble.com/shots/27676327-Transit-simplified), [Material 3 bottom sheets](https://m3.material.io/components/bottom-sheets/guidelines).
+- Kept native Ionic controls, scope/consent, map sheet states, all place actions and search behavior. Centralized button radius and minimum 44 px target, aligned paired map/coordinate actions, grouped place navigation separately from saving, made place details the focus, and retained intentionally circular map FABs. No additional dependencies/API calls or palette change.
+
 ## Consistent native outlined fields (2026-12-26, PHT)
 
 - Owner-approved Commuter-wide outline refinement based on SeeFix Reporter main `4a55a1f`: 2 px borders and 10 px radius, native Material floating labels, valid/focused highlight from Ionic primary, touched-invalid danger state preserved.

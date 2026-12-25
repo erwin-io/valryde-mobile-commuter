@@ -241,10 +241,22 @@ describe('Account pages', () => {
       confirm: 'correct horse battery',
     };
 
-    it('requires 12+ character passwords that match', async () => {
+    it('requires at least 8 characters, at most 128, and matching passwords', async () => {
       const { page } = render(RegisterPage);
-      page.form.setValue({ ...valid, password: 'short', confirm: 'short' });
+      page.form.setValue({ ...valid, password: '1234567', confirm: '1234567' });
       expect(page.form.controls.password.hasError('minlength')).toBe(true);
+      await page.submit();
+      expect(api['register']).not.toHaveBeenCalled();
+      page.form.setValue({ ...valid, password: 'x'.repeat(129), confirm: 'x'.repeat(129) });
+      expect(page.form.controls.password.hasError('maxlength')).toBe(true);
+      await page.submit();
+      expect(api['register']).not.toHaveBeenCalled();
+      page.form.setValue({ ...valid, password: '😀'.repeat(7), confirm: '😀'.repeat(7) });
+      expect(page.form.controls.password.hasError('minlength')).toBe(true);
+      page.form.setValue({ ...valid, password: '😀'.repeat(128), confirm: '😀'.repeat(128) });
+      expect(page.form.valid).toBe(true);
+      page.form.setValue({ ...valid, password: '😀'.repeat(129), confirm: '😀'.repeat(129) });
+      expect(page.form.controls.password.hasError('maxlength')).toBe(true);
       page.form.setValue({ ...valid, confirm: 'different password!' });
       expect(page.form.hasError('mismatch')).toBe(true);
       await page.submit();
@@ -260,16 +272,16 @@ describe('Account pages', () => {
       expect(api['register']).not.toHaveBeenCalled();
     });
 
-    it('registers a commuter and asks them to check their email', async () => {
+    it.each(['12345678', '😀'.repeat(8)])('registers a commuter with an eight-character password', async (password) => {
       api['register'].mockReturnValue(of(testUser));
       const { fixture, page, text } = render(RegisterPage);
-      page.form.setValue(valid);
+      page.form.setValue({ ...valid, password, confirm: password });
       await page.submit();
       await settle(fixture);
       expect(api['register']).toHaveBeenCalledWith({
         displayName: 'Rider',
         email: 'rider@example.test',
-        password: 'correct horse battery',
+        password,
       });
       expect(text()).toContain('Check your email');
       expect(text()).toContain('rider@example.test');
@@ -329,12 +341,15 @@ describe('Account pages', () => {
       );
       page.form.setValue({
         current: '',
-        password: 'a brand new password',
-        confirm: 'a brand new password',
+        password: '1234567',
+        confirm: '1234567',
       });
       await page.submit();
+      expect(api['resetPassword']).not.toHaveBeenCalled();
+      page.form.setValue({ current: '', password: '12345678', confirm: '12345678' });
+      await page.submit();
       await settle(fixture);
-      expect(api['resetPassword']).toHaveBeenCalledWith('t'.repeat(32), 'a brand new password');
+      expect(api['resetPassword']).toHaveBeenCalledWith('t'.repeat(32), '12345678');
       expect(replaceState).toHaveBeenCalledWith('/auth/reset-password');
       expect(text()).toContain('Password updated');
     });
@@ -350,11 +365,14 @@ describe('Account pages', () => {
       await page.submit();
       expect(api['changePassword']).not.toHaveBeenCalled();
 
-      page.form.controls.current.setValue('the old password!');
+      page.form.setValue({ current: 'the old password!', password: '1234567', confirm: '1234567' });
+      await page.submit();
+      expect(api['changePassword']).not.toHaveBeenCalled();
+      page.form.setValue({ current: 'the old password!', password: '12345678', confirm: '12345678' });
       await page.submit();
       expect(api['changePassword']).toHaveBeenCalledWith(
         'the old password!',
-        'a brand new password',
+        '12345678',
       );
       expect(session.clearLocal).toHaveBeenCalled();
       expect(page.done()).toBe(true);

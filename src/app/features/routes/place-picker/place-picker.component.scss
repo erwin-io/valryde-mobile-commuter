@@ -6,5 +6,6 @@ p { color: var(--valryde-muted); font-size: 14px; margin: 0 0 12px; }
 .crosshair { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: var(--ion-color-primary); background: var(--ion-background-color); font-size: 24px; font-weight: 800; border-radius: 50%; width: 28px; height: 28px; line-height: 28px; text-align: center; pointer-events: none; }
 .map-fallback { position: absolute; inset: 0; display: grid; place-content: center; background: var(--ion-background-color); padding: 20px; text-align: center; }
 .coordinates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
-.actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 8px; }
+.actions ion-button { margin: 0; --padding-start: 8px; --padding-end: 8px; }
 ion-button { min-height: 44px; margin: 4px 0; }

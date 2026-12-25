@@ -95,7 +95,7 @@
         @if (!places.saved().length) {
           <ion-note class="device-note">Save Home, Work or a landmark from Explore for easy access.</ion-note>
         }
-        <ion-button class="add-place" fill="outline" (click)="findPlace()">Find a place to save</ion-button>
+        <ion-button class="add-place" expand="block" fill="outline" (click)="findPlace()">Find a place to save</ion-button>
         @if (placeStorageError()) { <ion-note class="device-note storage-error" role="alert">Couldn’t update saved places. Please retry.</ion-note> }
       }
       @if (favorites.loaded() && !favorites.loadFailed()) {
