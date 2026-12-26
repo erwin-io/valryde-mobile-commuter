@@ -37,6 +37,7 @@
     "@angular/build": "21.2.27",
     "@angular/cli": "21.2.27",
     "@angular/compiler-cli": "21.2.25",
+    "@capacitor/assets": "^4.0.0",
     "@capacitor/cli": "8.5.3",
     "@types/geojson": "7946.0.16",
     "angular-eslint": "21.4.0",
