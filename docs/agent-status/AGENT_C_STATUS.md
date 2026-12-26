@@ -1,5 +1,12 @@
 # VALRYDE — Agent C Status
 
+## 2026-12-26 shared mobile blue theme
+
+- Owner approved a common SeeFix-inspired Ionic blue primary (`#0054E9`) for both mobile apps; neutral slate interface tokens, focus states and navigation use the new palette. Admin-defined route and physical jeepney colors, semantic error/warning colors and actual tracking data are unchanged.
+- Cloud verification: 356 Angular tests in 37 suites, four structure checks, strict application/spec typechecks, lint and production build passed; browser tested actual 320, 390 and 430 px login focus and transit explorer. No horizontal overflow or page errors, focused outline exactly blue.
+- Published source `9c396125721ce98046e068bc6507a6c633601b56` on canonical main, GitHub CI run [51890854862](https://github.com/erwin-io/valryde-mobile-commuter/actions/runs/51890854862) succeeded. No API/schema/dependency or native plugin changes. Physical-device acceptance remains separate; PC pull is part of the coordinated mobile rework release.
+
+
 ## Map discovery and action layout refinement (2026-12-26, PHT)
 
 - Owner requested modern map-sheet controls and consistency across Commuter. References: [Transit nearby lines](https://help.transitapp.com/article/93-how-to-use-transit), [Transit, simplified](https://dribbble.com/shots/27676327-Transit-simplified), [Material 3 bottom sheets](https://m3.material.io/components/bottom-sheets/guidelines).
