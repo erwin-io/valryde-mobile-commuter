@@ -233,7 +233,7 @@ export class TransitMapComponent {
         type: 'line',
         source: ROUTE_SOURCE,
         layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': '#0B6E4F', 'line-width': 5 },
+        paint: { 'line-color': '#0054E9', 'line-width': 5 },
       });
       map.addImage('valryde-direction-arrow', directionSymbol(), { sdf: true });
       map.addLayer({

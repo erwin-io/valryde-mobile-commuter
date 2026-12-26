@@ -8,7 +8,7 @@
 1. **Map and task first.** The primary action is finding or inspecting transport, not reading a dashboard.
 2. **Compact, legible transit hierarchy.** Route code, direction, endpoints, and current data state are visually distinct.
 3. **Truthful confidence.** Offline, stale, unavailable, and prototype-only states are labeled; no inferred ETA or live status.
-4. **Native familiarity.** Use Ionic headers, search bars, lists, scope filters, sheets, tabs, alerts, toasts, and platform back behavior. The blue brand migration is a separate, deferred decision; preserve existing semantic and Admin route colors.
+4. **Native familiarity.** Use Ionic headers, search bars, lists, scope filters, sheets, tabs, alerts, toasts, and platform back behavior. Both mobile apps use the same SeeFix-inspired Ionic blue; preserve semantic status and Admin route colors.
 5. **Accessible by default.** Text is resizable, touch targets are at least 44 px, focus is visible, color is never the only status cue, and map information has a list alternative.
 
 The public Sakay.ph store listing emphasizes place-to-place discovery, route comparison, and step hierarchy. VALRYDE adopts those general transit-information patterns only where its approved checklist supports them. Sakay.ph branding, layouts, artwork, content, and proprietary route data are not copied. References: [official App Store listing](https://apps.apple.com/ph/app/sakay-ph-commute-directions/id937998546) and [Sakay.ph terms](https://www.sakay.ph/terms).
@@ -17,18 +17,18 @@ The public Sakay.ph store listing emphasizes place-to-place discovery, route com
 
 | Token | Default | Use |
 |---|---:|---|
-| `--valryde-primary` | `#0B6E4F` | Primary actions, selected navigation, focus |
-| `--valryde-primary-strong` | `#07563E` | Pressed/active primary state |
+| `--valryde-primary` | `#0054E9` | Primary actions, selected navigation, focus |
+| `--valryde-primary-strong` | `#004ACD` | Pressed/active primary state |
 | `--valryde-surface` | `#FFFFFF` | Sheets, cards, controls |
-| `--valryde-background` | `#F4F6F5` | Page background outside the map |
-| `--valryde-text` | `#17211D` | Primary text |
-| `--valryde-muted` | `#5E6B65` | Secondary metadata |
-| `--valryde-border` | `#D7DEDA` | Dividers and component boundaries |
+| `--valryde-background` | `#F1F5F9` | Page background outside the map |
+| `--valryde-text` | `#0F172A` | Primary text |
+| `--valryde-muted` | `#475569` | Secondary metadata |
+| `--valryde-border` | `#CBD5E1` | Dividers and component boundaries |
 | `--valryde-warning` | `#9A5A00` | Stale/offline/permission-limited |
 | `--valryde-danger` | `#B42318` | Failed/destructive state |
 | `--valryde-info` | `#175CD3` | Informational state |
 
-Admin-defined route colors are content, not interface tokens. Route badges pair color with route code and accessible labels. No decorative gradients are permitted.
+The brand follows the default Ionic primary used by SeeFix Reporter ([Ionic color generator](https://ionicframework.com/docs/theming/color-generator)). Admin-defined route colors are content, not interface tokens. Route badges pair color with route code and accessible labels. No decorative gradients are permitted.
 
 ## Typography and spacing
 
