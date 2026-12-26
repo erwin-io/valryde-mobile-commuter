@@ -105,13 +105,26 @@ describe('TripPlannerComponent', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     expect(component.picking()).toBe(true);
-    expect(text()).toContain('Sign in for address search');
+    expect(text()).not.toContain('Sign in for address search');
+    expect(fixture.nativeElement.querySelector('ion-searchbar')).toBeNull();
     component.searchPlaces();
     expect(search).not.toHaveBeenCalled();
     const browse = vi.fn();
     component.browse.subscribe(browse);
     component.browse.emit();
     expect(browse).toHaveBeenCalled();
+  });
+
+  it('shows authenticated address search and keeps it hidden in restoring/failed states', async () => {
+    const { fixture, component } = await setup('signed-in');
+    component.chooseField('origin');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('ion-searchbar')).not.toBeNull();
+    status.set('restore-failed');
+    await fixture.whenStable();
+    component.chooseField('origin');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('ion-searchbar')).toBeNull();
   });
 
   it('supports guest coordinate-only direct planning and swap without geocoding', async () => {
@@ -229,7 +242,7 @@ describe('TripPlannerComponent', () => {
     expect(component.destination()).toBeNull();
     expect(pending.observed).toBe(false);
   });
-  it('opens the location picker directly from each endpoint, and emits auth continuation', async () => {
+  it('opens the location picker directly from each guest endpoint without private search', async () => {
     const { component } = await setup('signed-out');
     expect(component.picking()).toBe(false);
     component.chooseField('origin');
@@ -239,10 +252,8 @@ describe('TripPlannerComponent', () => {
     component.chooseField('destination');
     expect(component.picking()).toBe(true);
     component.updateQuery('IT Park');
-    const requested = vi.fn();
-    component.signInRequested.subscribe(requested);
-    component.signIn();
-    expect(requested).toHaveBeenCalledWith({ target: 'routes', action: 'trip-address', field: 'destination', query: 'IT Park' });
+    expect(component.query()).toBe('');
+    expect(search).not.toHaveBeenCalled();
     component.cancelPicker();
     expect(component.origin()?.label).toBe('Manual origin');
     expect(component.destination()).toBeNull();

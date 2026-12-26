@@ -73,6 +73,16 @@ describe('RoutesPage', () => {
     expect(text()).toContain('1 route');
   });
 
+  it('renders a route-only guest search and no protected Places result section', async () => {
+    const { fixture, page: p, text } = await setup();
+    p.query.set('Parkmall');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('ion-searchbar').getAttribute('aria-label')).toBe('Search transit routes');
+    expect(fixture.nativeElement.querySelector('section.places')).toBeNull();
+    expect(text()).not.toContain('Sign in for place search');
+    expect(text()).toContain('Choose a place on map');
+  });
+
   it('distinguishes "nothing published" from "no match for the query"', async () => {
     const { fixture, page: p, text } = await setup();
     respond(0, page([]));

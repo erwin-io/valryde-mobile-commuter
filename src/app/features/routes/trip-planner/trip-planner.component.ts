@@ -17,7 +17,6 @@ import { StatePanelComponent } from '../../../shared/state-panel/state-panel.com
 import { RouteBadgeComponent } from '../route-badge/route-badge.component';
 import { DirectRouteCandidate, Place, TripPlannerService } from '../trip-planner.service';
 
-import { AuthContinuationIntent } from '../../account/auth-continuation.service';
 import { JourneyDraftService, JourneyEndpoint as Endpoint } from '../journey-draft.service';
 import { PlaceAutocompleteService } from '../place-autocomplete.service';
 import { SelectedPlace as Selection, selectedPlace, isPhilippinePlace, isPhilippinePosition } from '../place-selection';
@@ -36,6 +35,7 @@ import { SavedPlacesService } from '../../favorites/saved-places.service';
 })
 export class TripPlannerComponent {
   protected readonly session = inject(SessionService);
+  readonly signedIn = computed(() => this.session.status() === 'signed-in');
   private readonly service = inject(TripPlannerService);
   private readonly draft = inject(JourneyDraftService);
   private readonly autocomplete = inject(PlaceAutocompleteService);
@@ -48,7 +48,6 @@ export class TripPlannerComponent {
 
   readonly browse = output<void>();
   readonly routeSelected = output<DirectRouteCandidate>();
-  readonly signInRequested = output<AuthContinuationIntent>();
   readonly field = signal<Endpoint | null>(!this.draft.origin() ? 'origin' : !this.draft.destination() ? 'destination' : null);
   readonly recentPlaces = computed(() => this.saved.recent().flatMap(entry => entry.type === 'place' ? [entry.place] : []));
   readonly origin = this.draft.origin;
@@ -64,7 +63,7 @@ export class TripPlannerComponent {
   readonly discoveryError = signal('');
   readonly candidates = signal<DirectRouteCandidate[]>([]);
   readonly canSearch = computed(() =>
-    !!this.field() && this.session.status() === 'signed-in' && this.query().trim().length >= 2 && !this.searching(),
+    !!this.field() && this.signedIn() && this.query().trim().length >= 2 && !this.searching(),
   );
   readonly canDiscover = computed(() =>
     !!this.origin() && !!this.destination() &&
@@ -89,12 +88,6 @@ export class TripPlannerComponent {
       if (previous === 'signed-in' && (status !== 'signed-in' || previousUser !== user)) untracked(() => this.reset());
       previous = status;
       previousUser = user;
-      const resume = this.draft.resumeAddress();
-      if (resume && status === 'signed-in') untracked(() => {
-        this.draft.resumeAddress.set(null);
-        this.chooseField(resume.field);
-        this.updateQuery(resume.query);
-      });
     });
   }
 
@@ -109,10 +102,11 @@ export class TripPlannerComponent {
   }
 
   updateQuery(value: string | null | undefined): void {
+    if (!this.signedIn()) return;
     this.clearSearch();
     this.query.set((value ?? '').slice(0, 120));
     this.showChoices.set(true);
-    this.autocomplete.schedule(this.query(), this.session.status() === 'signed-in');
+    this.autocomplete.schedule(this.query(), this.signedIn());
   }
 
   searchPlaces(): void {
@@ -121,7 +115,7 @@ export class TripPlannerComponent {
   }
 
   selectPlace(place: Place): void {
-    if (!this.field() || !isPhilippinePlace(place)) return;
+    if (!this.signedIn() || !this.field() || !isPhilippinePlace(place)) return;
     this.previewPlace(selectedPlace(place, this.placeAttribution()));
   }
 
@@ -160,10 +154,6 @@ export class TripPlannerComponent {
   }
 
   open(candidate: DirectRouteCandidate): void { this.routeSelected.emit(candidate); }
-
-  signIn(): void {
-    this.signInRequested.emit({ target: 'routes', action: 'trip-address', field: this.field() ?? 'origin', query: this.query() });
-  }
 
   swap(): void {
     this.cancelPending();

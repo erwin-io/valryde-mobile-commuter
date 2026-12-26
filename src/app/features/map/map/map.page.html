@@ -19,9 +19,9 @@
         (vehicleSelected)="selectVehicle($event)"
       />
       <div class="map-search" #mapSearch>
-        <ion-button expand="block" color="light" aria-label="Search transit code or place" (click)="openSearch()">
+        <ion-button expand="block" color="light" [attr.aria-label]="signedIn() ? 'Search transit code or place' : 'Search transit routes'" (click)="openSearch()">
           <ion-icon slot="start" name="search-outline" aria-hidden="true" />
-          Where to? / Transit code
+          {{ signedIn() ? 'Where to? / Transit code' : 'Search transit routes' }}
           <ion-icon slot="end" name="chevron-forward-outline" aria-hidden="true" />
         </ion-button>
       </div>
@@ -80,7 +80,7 @@
               (retry)="selection.retry()"
               (closed)="closeRoute()"
             >
-            @if (state.status === 'ready' && selection.direction() && currentRoute()) {
+            @if (signedIn() && state.status === 'ready' && selection.direction() && currentRoute()) {
               <section class="tracking-card" aria-label="Jeepney tracking">
                 <div class="tracking-title">
                   <h2>Jeepneys on this route</h2>
@@ -88,67 +88,62 @@
                     <ion-badge color="primary" aria-label="Current displayed vehicles">{{ mapVehicles().length }}</ion-badge>
                   }
                 </div>
-                @if (!signedIn()) {
-                  <ion-note>Sign in to see current vehicles. You can still browse routes without an account.</ion-note>
-                  <ion-button expand="block" fill="outline" (click)="openSignIn()">Sign in</ion-button>
+                @if (config.trackingPreviewWsEndpoint) {
+                  <ion-button expand="block" [fill]="shareNearby() ? 'clear' : 'outline'" [disabled]="locating() || enablingNearby()" (click)="toggleNearby()">
+                    <ion-icon slot="start" name="locate-outline" aria-hidden="true" />
+                    @if (enablingNearby()) { <ion-spinner name="crescent" aria-hidden="true" /> }
+                    {{ shareNearby() ? 'Stop sharing nearby location' : 'Enable nearby live tracking' }}
+                  </ion-button>
+                  @if (shareNearby()) {
+                    <ion-note>Live GPS within range; estimated samples farther away. Vehicles beyond 5 km are hidden.</ion-note>
+                  }
+                }
+                @if (viewAvailable() && mapVehicles().length === 0) {
+                  <div class="tracking-empty" role="status">
+                    <div class="tracking-empty-icon"><ion-icon name="bus-outline" aria-hidden="true" /></div>
+                    <div><strong>{{ trackingMessage() }}</strong><p>Official route details are still available. Check again for current GPS reports.</p></div>
+                  </div>
                 } @else {
-                  @if (config.trackingPreviewWsEndpoint) {
-                    <ion-button expand="block" [fill]="shareNearby() ? 'clear' : 'outline'" [disabled]="locating() || enablingNearby()" (click)="toggleNearby()">
-                      <ion-icon slot="start" name="locate-outline" aria-hidden="true" />
-                      @if (enablingNearby()) { <ion-spinner name="crescent" aria-hidden="true" /> }
-                      {{ shareNearby() ? 'Stop sharing nearby location' : 'Enable nearby live tracking' }}
-                    </ion-button>
-                    @if (shareNearby()) {
-                      <ion-note>Live GPS within range; estimated samples farther away. Vehicles beyond 5 km are hidden.</ion-note>
-                    }
-                  }
-                  @if (viewAvailable() && mapVehicles().length === 0) {
-                    <div class="tracking-empty" role="status">
-                      <div class="tracking-empty-icon"><ion-icon name="bus-outline" aria-hidden="true" /></div>
-                      <div><strong>{{ trackingMessage() }}</strong><p>Official route details are still available. Check again for current GPS reports.</p></div>
+                  <ion-note role="status">{{ trackingMessage() }}</ion-note>
+                }
+                @if (selectedVehicle(); as selected) {
+                  <article class="selected-details" aria-label="Selected jeepney">
+                    <div class="selected-heading">
+                      <app-route-badge [code]="routeCode()" [color]="state.route.routeColorHex" />
+                      <div><h3>{{ selected.plateNo || 'Plate not provided' }}</h3><p>{{ selection.direction()?.directionLabel }}</p></div>
+                      <ion-button fill="clear" aria-label="Close jeepney details" (click)="selectVehicle(null)"><ion-icon slot="icon-only" name="close-outline" aria-hidden="true" /></ion-button>
                     </div>
-                  } @else {
-                    <ion-note role="status">{{ trackingMessage() }}</ion-note>
-                  }
-                  @if (selectedVehicle(); as selected) {
-                    <article class="selected-details" aria-label="Selected jeepney">
-                      <div class="selected-heading">
-                        <app-route-badge [code]="routeCode()" [color]="state.route.routeColorHex" />
-                        <div><h3>{{ selected.plateNo || 'Plate not provided' }}</h3><p>{{ selection.direction()?.directionLabel }}</p></div>
-                        <ion-button fill="clear" aria-label="Close jeepney details" (click)="selectVehicle(null)"><ion-icon slot="icon-only" name="close-outline" aria-hidden="true" /></ion-button>
-                      </div>
-                      <div class="vehicle-facts">
-                        <div><span>Status</span><strong>{{ vehicleStatus(selected) }}</strong></div>
-                        <div><span>Heading</span><strong>{{ headingLabel(selected.position.heading) }}</strong></div>
-                        <div><span>Actual last GPS fix (local)</span><strong>{{ fixLabel(selected) }}</strong></div>
-                        @if (selected.distanceMeters !== undefined) { <div><span>Distance away</span><strong>{{ distanceLabel(selected.distanceMeters) }}</strong></div> }
-                        <div><span>Registered color</span><strong>@if (selected.colorHex) { <span class="vehicle-swatch" [style.background]="selected.colorHex" aria-hidden="true"></span> {{ selected.colorHex }} } @else { Not provided }</strong></div>
-                      </div>
-                    </article>
-                  } @else if (selectedVehicleId()) {
-                    <ion-note role="status">This jeepney is no longer current on the selected route.</ion-note>
-                    <ion-button fill="clear" (click)="selectVehicle(null)">Dismiss</ion-button>
-                  }
-                  @if (mapVehicles().length > 0) {
-                    <div class="vehicle-list-title">Current jeepneys</div>
-                      <ion-list aria-label="Current jeepneys">
-                        @for (vehicle of mapVehicles().slice(0, listLimit()); track vehicle.jeepneyId) {
-                          <ion-item button detail (click)="selectVehicle(vehicle.jeepneyId)">
-                            <span slot="start" class="vehicle-swatch" [style.background]="vehicle.colorHex || '#5E6B65'" aria-hidden="true"></span>
-                            <ion-label>
-                              <h3>{{ vehicle.plateNo || 'Jeepney · plate unavailable' }}</h3>
-                              <p>{{ vehicleStatus(vehicle) }} · {{ headingLabel(vehicle.position.heading) }}</p>
-                            </ion-label>
-                            @if (vehicle.distanceMeters !== undefined) {
-                              <ion-note slot="end">{{ distanceLabel(vehicle.distanceMeters) }}</ion-note>
-                            }
-                          </ion-item>
-                        }
-                      </ion-list>
-                      @if (mapVehicles().length > listLimit()) {
-                        <ion-button expand="block" fill="clear" (click)="showMoreVehicles()">Show more</ion-button>
+                    <div class="vehicle-facts">
+                      <div><span>Status</span><strong>{{ vehicleStatus(selected) }}</strong></div>
+                      <div><span>Heading</span><strong>{{ headingLabel(selected.position.heading) }}</strong></div>
+                      <div><span>Actual last GPS fix (local)</span><strong>{{ fixLabel(selected) }}</strong></div>
+                      @if (selected.distanceMeters !== undefined) { <div><span>Distance away</span><strong>{{ distanceLabel(selected.distanceMeters) }}</strong></div> }
+                      <div><span>Registered color</span><strong>@if (selected.colorHex) { <span class="vehicle-swatch" [style.background]="selected.colorHex" aria-hidden="true"></span> {{ selected.colorHex }} } @else { Not provided }</strong></div>
+                    </div>
+                  </article>
+                } @else if (selectedVehicleId()) {
+                  <ion-note role="status">This jeepney is no longer current on the selected route.</ion-note>
+                  <ion-button fill="clear" (click)="selectVehicle(null)">Dismiss</ion-button>
+                }
+                @if (mapVehicles().length > 0) {
+                  <div class="vehicle-list-title">Current jeepneys</div>
+                    <ion-list aria-label="Current jeepneys">
+                      @for (vehicle of mapVehicles().slice(0, listLimit()); track vehicle.jeepneyId) {
+                        <ion-item button detail (click)="selectVehicle(vehicle.jeepneyId)">
+                          <span slot="start" class="vehicle-swatch" [style.background]="vehicle.colorHex || '#5E6B65'" aria-hidden="true"></span>
+                          <ion-label>
+                            <h3>{{ vehicle.plateNo || 'Jeepney · plate unavailable' }}</h3>
+                            <p>{{ vehicleStatus(vehicle) }} · {{ headingLabel(vehicle.position.heading) }}</p>
+                          </ion-label>
+                          @if (vehicle.distanceMeters !== undefined) {
+                            <ion-note slot="end">{{ distanceLabel(vehicle.distanceMeters) }}</ion-note>
+                          }
+                        </ion-item>
                       }
-                  }
+                    </ion-list>
+                    @if (mapVehicles().length > listLimit()) {
+                      <ion-button expand="block" fill="clear" (click)="showMoreVehicles()">Show more</ion-button>
+                    }
                 }
               </section>
             }

@@ -78,7 +78,7 @@ export class MapPage {
   private readonly changeDetector = inject(ChangeDetectorRef);
   protected readonly selection = inject(RouteSelectionService);
   private readonly session = inject(SessionService, { optional: true });
-  protected readonly signedIn = computed(() => this.session?.user()?.roles.includes('COMMUTER') === true);
+  protected readonly signedIn = computed(() => this.session?.status() === 'signed-in' && this.session.user()?.roles.includes('COMMUTER') === true);
   protected readonly sheetFraction = signal(0.36);
   private readonly viewportHeight = signal(window.innerHeight);
   protected readonly sheetInset = computed(() => Math.round(Math.max(0, this.viewportHeight() - 56) * this.sheetFraction()));
@@ -175,7 +175,7 @@ export class MapPage {
       const nearby = this.shareNearby();
       const fallback = this.fallbackMode();
       this.tracking.set(null);
-      if (!http || !this.active() || !this.foreground() || !this.currentRoute() || (nearby && !fallback) || !id || !user?.roles.includes('COMMUTER')) return;
+      if (!http || !this.active() || !this.foreground() || !this.currentRoute() || (nearby && !fallback) || !id || !this.signedIn() || !user?.roles.includes('COMMUTER')) return;
       const path = `${this.config.apiBaseUrl}/tracking/route-directions/${encodeURIComponent(id)}/vehicles`;
       const subscription = scopedTracking(() => http.get<unknown>(path, {
         context: new HttpContext().set(REQUIRES_AUTH, true),
@@ -195,7 +195,7 @@ export class MapPage {
       const user = session?.user();
       this.adaptive.set({ status: 'connecting', vehicles: [] });
       if (!this.shareNearby() || !this.foreground() || !this.active() || !this.currentRoute() || !id || !session ||
-          !user?.roles.includes('COMMUTER') || !this.config.trackingPreviewWsEndpoint) return;
+          !this.signedIn() || !user?.roles.includes('COMMUTER') || !this.config.trackingPreviewWsEndpoint) return;
       const subscription = adaptiveTrackingView({
         endpoint: this.config.trackingPreviewWsEndpoint, trustedPreviewOrigin: this.config.trackingPreviewWsTrustedOrigin,
         apiBase: this.config.apiBaseUrl, pageUrl: window.location.href, token: () => session.validAccessToken(),
@@ -291,12 +291,6 @@ export class MapPage {
   sheetBreakpoint(event: Event): void {
     const fraction = (event as CustomEvent<{ breakpoint?: number }>).detail?.breakpoint;
     if (typeof fraction === 'number' && fraction > 0) this.sheetFraction.set(fraction);
-  }
-
-  openSignIn(): void {
-    const state = this.selection.state();
-    if (state?.status !== 'ready') return;
-    void this.continuation.requestSignIn({ target: 'map', action: 'route-vehicles', routeId: state.route.id, directionId: this.selection.direction()?.id });
   }
 
   openSearch(): void {
@@ -517,8 +511,9 @@ export class MapPage {
   private async explainLocation(request: number): Promise<boolean> {
     const alert = await this.alerts.create({
       header: 'Show where you are?',
-      message:
-        'VALRYDE can center the map using location on your device. Nearby live tracking requires separate permission to send your foreground map location to VALRYDE.',
+      message: this.signedIn()
+        ? 'VALRYDE can center the map using location on your device. Nearby live tracking requires separate permission to send your foreground map location to VALRYDE.'
+        : 'VALRYDE can center the map using location on your device.',
       buttons: [
         { text: 'Not now', role: 'cancel' },
         { text: 'Allow', role: 'confirm' },

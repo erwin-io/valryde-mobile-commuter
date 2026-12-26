@@ -35,7 +35,6 @@ import { RouteListItemComponent } from '../route-list-item/route-list-item.compo
 import { ExploreCity, ExploreRoute, ExploreScope, TransitExploreService } from '../transit-explore.service';
 import { SessionService } from '../../../core/auth/session.service';
 import { LocationService } from '../../map/location.service';
-import { AuthContinuationIntent, AuthContinuationService } from '../../account/auth-continuation.service';
 import { TransitNavigationIntentService } from '../transit-navigation-intent.service';
 import { JourneyDraftService, JourneyEndpoint } from '../journey-draft.service';
 import { PlaceAutocompleteService } from '../place-autocomplete.service';
@@ -86,7 +85,6 @@ export class RoutesPage {
   private readonly activated = inject(ActivatedRoute);
   private readonly location = inject(LocationService);
   private readonly session = inject(SessionService);
-  private readonly continuation = inject(AuthContinuationService);
   private readonly draft = inject(JourneyDraftService);
   private readonly navigationIntent = inject(TransitNavigationIntentService);
   protected readonly saved = inject(SavedPlacesService);
@@ -194,8 +192,6 @@ export class RoutesPage {
       });
       previousStatus = status;
       previousUser = user;
-      if (this.continuation.resumed()?.target === 'routes' && this.active && status === 'signed-in')
-        untracked(() => this.resumeAuth());
     });
     this.activated.queryParamMap.pipe(takeUntilDestroyed()).subscribe(params => this.applyScope(params));
     destroyRef.onDestroy(() => {
@@ -360,6 +356,7 @@ export class RoutesPage {
   }
 
   protected choosePlace(place: Place): void {
+    if (!this.signedIn()) return;
     this.openPlace(selectedPlace(place, this.placeSearch.attribution()));
   }
 
@@ -477,11 +474,6 @@ export class RoutesPage {
     });
   }
 
-  protected async signInForTrip(intent: AuthContinuationIntent): Promise<void> {
-    if (!await this.dismissTask(false)) return;
-    void this.continuation.requestSignIn(intent);
-  }
-
   protected readonly nearbyRadius = computed(() => {
     const scope = this.scope();
     return scope.mode === 'nearby' ? (scope.radiusM ?? 1000) / 1000 : 1;
@@ -497,10 +489,6 @@ export class RoutesPage {
   protected async savePlace(place: SelectedPlace, kind: SavedPlaceKind): Promise<void> {
     try { await this.saved.save(place, kind); this.notice.set('Saved on this device.'); }
     catch { this.notice.set('Could not save this place. Your saved places remain unchanged.'); }
-  }
-
-  protected signInForSearch(): void {
-    void this.continuation.requestSignIn({ target: 'routes', action: 'place-search', query: this.search.value.trim() });
   }
 
   protected recentRouteLabel(label: string): string {
@@ -553,7 +541,10 @@ export class RoutesPage {
     const alreadyInitialized = this.initialized;
     this.initialized = true;
     if (params.get('focus') === 'trip') this.openTrip();
-    if (params.get('focus') === 'search') {
+    if (params.get('focus') === 'place' && !this.signedIn()) {
+      this.clearTask();
+      this.openExplorePicker();
+    } else if (params.get('focus') === 'search' || params.get('focus') === 'place') {
       this.clearTask();
       this.focusSearch = true;
     }
@@ -581,19 +572,8 @@ export class RoutesPage {
     });
   }
 
-  private resumeAuth(): void {
-    if (!this.active || !this.signedIn() || this.continuation.resumed()?.target !== 'routes') return;
-    const resumed = this.continuation.take('routes');
-    if (resumed?.action === 'place-search' && resumed.query) this.search.setValue(resumed.query);
-    else if (resumed?.action === 'trip-address') {
-      this.draft.resumeAddress.set({ field: resumed.field ?? 'origin', query: resumed.query ?? '' });
-      this.openTrip();
-    }
-  }
-
   ionViewWillEnter(): void {
     this.active = true;
-    this.resumeAuth();
     const intent = this.navigationIntent.takeScope();
     if (intent) { this.consumeScopeIntent(intent); }
     else if (!this.tripOpen() && (this.dirty || this.status() === 'loading')) {

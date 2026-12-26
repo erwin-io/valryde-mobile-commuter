@@ -134,7 +134,7 @@ export class FavoritesPage {
   }
 
   protected findPlace(): void {
-    void this.router.navigate(['/tabs/routes'], { queryParams: { focus: 'search' } });
+    void this.router.navigate(['/tabs/routes'], { queryParams: { focus: 'place' } });
   }
 
   protected async removePlace(id: string, event: Event): Promise<void> {

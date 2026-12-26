@@ -5,8 +5,8 @@
         class="explore-search"
         mode="ios"
         [formControl]="search"
-        placeholder="Where to? / Transit code"
-        aria-label="Search routes or places"
+        [placeholder]="signedIn() ? 'Where to? / Transit code' : 'Route code, name or terminal'"
+        [attr.aria-label]="signedIn() ? 'Search routes or places' : 'Search transit routes'"
         [maxlength]="160"
         [debounce]="0"
         inputmode="search"
@@ -19,8 +19,11 @@
     /></ion-refresher>
     <section class="overview">
         <h1>Find your jeepney</h1>
-        <p>Find a route or choose a place to see nearby transit.</p>
+        <p>{{ signedIn() ? 'Find a route or choose a place to see nearby transit.' : 'Find a route by code, name or terminal, or choose a point on the map.' }}</p>
         <ion-button class="plan-action" expand="block" fill="outline" (click)="openTrip()"><ion-icon slot="start" name="navigate-outline" aria-hidden="true" />Plan a direct trip<ion-icon slot="end" name="chevron-forward-outline" aria-hidden="true" /></ion-button>
+        @if (!signedIn()) {
+          <ion-button fill="clear" expand="block" (click)="openExplorePicker()"><ion-icon slot="start" name="map-outline" aria-hidden="true" />Choose a place on map</ion-button>
+        }
     </section>
     @if (notice()) {
       <ion-note class="message" role="status">{{ notice() }}</ion-note>
@@ -122,15 +125,10 @@
           </section>
         }
       }
-      @if (query().length >= 2 && !queryIsRouteCode()) {
+      @if (signedIn() && query().length >= 2 && !queryIsRouteCode()) {
         <section class="places">
           <h2>Places</h2>
-          @if (!signedIn()) {
-            <p>Sign in for address search, or choose a point on the map.</p>
-            <ion-button fill="outline" (click)="signInForSearch()"
-              >Sign in for place search</ion-button
-            >
-          } @else if (placeSearch.busy()) {
+          @if (placeSearch.busy()) {
             <ion-spinner name="crescent" aria-label="Searching places" />
           } @else if (placeSearch.error()) {
             <ion-note color="warning" role="status">{{ placeSearch.error() }}</ion-note>
@@ -259,7 +257,7 @@
       </ion-header>
       <ion-content class="task-content" [class.picker-task]="pickerTask()" [scrollY]="!pickerTask()">
         @if (tripOpen()) {
-          <app-trip-planner (browse)="closeTrip()" (routeSelected)="openTripRoute($event)" (signInRequested)="signInForTrip($event)" />
+          <app-trip-planner (browse)="closeTrip()" (routeSelected)="openTripRoute($event)" />
         } @else if (pickingPlace()) {
           <app-place-picker [initial]="chosenPlace()" (confirmed)="openPlace($event.place, !$event.currentLocation)" />
         } @else if (chosenPlace(); as place) {
