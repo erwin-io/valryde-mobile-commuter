@@ -1,5 +1,4 @@
 import { Component, DestroyRef, computed, effect, inject, output, signal, untracked } from '@angular/core';
-import { Router } from '@angular/router';
 import { IonButton } from '@ionic/angular/ion-button';
 import { IonIcon } from '@ionic/angular/ion-icon';
 import { IonItem } from '@ionic/angular/ion-item';
@@ -19,7 +18,7 @@ import { StatePanelComponent } from '../../../shared/state-panel/state-panel.com
 import { RouteBadgeComponent } from '../route-badge/route-badge.component';
 import { DirectRouteCandidate, Place, TripPlannerService } from '../trip-planner.service';
 
-import { AuthContinuationService } from '../../account/auth-continuation.service';
+import { AuthContinuationIntent } from '../../account/auth-continuation.service';
 import { JourneyDraftService, JourneyEndpoint as Endpoint } from '../journey-draft.service';
 import { PlaceAutocompleteService } from '../place-autocomplete.service';
 import { SelectedPlace as Selection, selectedPlace, isPhilippinePlace, isPhilippinePosition } from '../place-selection';
@@ -40,16 +39,17 @@ export class TripPlannerComponent {
   protected readonly session = inject(SessionService);
   private readonly service = inject(TripPlannerService);
   private readonly location = inject(LocationService);
-  private readonly router = inject(Router);
   private readonly draft = inject(JourneyDraftService);
   private readonly autocomplete = inject(PlaceAutocompleteService);
-  private readonly continuation = inject(AuthContinuationService);
   protected readonly saved = inject(SavedPlacesService);
-  protected readonly picking = signal(false);
+  readonly picking = signal(false);
   protected readonly pinInitial = signal<Selection | null>(null);
 
   readonly browse = output<void>();
+  readonly routeSelected = output<DirectRouteCandidate>();
+  readonly signInRequested = output<AuthContinuationIntent>();
   readonly field = signal<Endpoint | null>(!this.draft.origin() ? 'origin' : !this.draft.destination() ? 'destination' : null);
+  readonly recentPlaces = computed(() => this.saved.recent().flatMap(entry => entry.type === 'place' ? [entry.place] : []));
   readonly origin = this.draft.origin;
   readonly destination = this.draft.destination;
   readonly query = signal('');
@@ -101,12 +101,13 @@ export class TripPlannerComponent {
   }
 
   chooseField(field: Endpoint): void {
-    this.picking.set(false);
     this.clearSearch();
     this.cancelLocation();
-    this.clearDiscovery();
+    if (this.discovering()) this.clearDiscovery();
     this.query.set('');
     this.field.set(field);
+    this.pinInitial.set(this[field]());
+    this.picking.set(true);
     this.locationError.set('');
   }
 
@@ -173,14 +174,10 @@ export class TripPlannerComponent {
     });
   }
 
-  open(candidate: DirectRouteCandidate): void {
-    void this.router.navigate(['/tabs/map'], {
-      queryParams: { route: candidate.route.id, direction: candidate.direction.id },
-    });
-  }
+  open(candidate: DirectRouteCandidate): void { this.routeSelected.emit(candidate); }
 
   signIn(): void {
-    void this.continuation.requestSignIn({ target: 'routes', action: 'trip-address', field: this.field() ?? 'origin', query: this.query() });
+    this.signInRequested.emit({ target: 'routes', action: 'trip-address', field: this.field() ?? 'origin', query: this.query() });
   }
 
   swap(): void {
@@ -189,15 +186,6 @@ export class TripPlannerComponent {
     this.origin.set(this.destination());
     this.destination.set(origin);
     this.chooseNextField();
-  }
-
-  openPicker(): void {
-    const field = this.field();
-    if (!field) return;
-    this.clearSearch();
-    this.cancelLocation();
-    this.pinInitial.set(this[field]());
-    this.picking.set(true);
   }
 
   confirmPin(place: Selection): void {
@@ -209,7 +197,13 @@ export class TripPlannerComponent {
     this.chooseNextField();
   }
 
-  cancelPicker(): void { this.picking.set(false); }
+  cancelPicker(): void {
+    this.picking.set(false);
+    this.clearSearch();
+    this.cancelLocation();
+    this.query.set('');
+    this.locationError.set('');
+  }
 
   useSaved(place: Selection): void {
     const field = this.field();
@@ -229,6 +223,7 @@ export class TripPlannerComponent {
   }
 
   private chooseNextField(): void {
+    this.picking.set(false);
     this.clearSearch();
     this.query.set('');
     this.field.set(!this.origin() ? 'origin' : !this.destination() ? 'destination' : null);

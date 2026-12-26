@@ -1,8 +1,10 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, viewChild } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { IonAlert } from '@ionic/angular/ion-alert';
 import { IonButton } from '@ionic/angular/ion-button';
+import { IonButtons } from '@ionic/angular/ion-buttons';
+import { IonModal } from '@ionic/angular/ion-modal';
 import { IonContent } from '@ionic/angular/ion-content';
 import { IonHeader } from '@ionic/angular/ion-header';
 import { IonInput } from '@ionic/angular/ion-input';
@@ -37,6 +39,8 @@ import { displayNameValidators, trimmed } from '../auth-form';
     IonInput,
     IonNote,
     IonButton,
+    IonButtons,
+    IonModal,
     IonAlert,
     IonSpinner,
     StatePanelComponent,
@@ -54,6 +58,11 @@ export class AccountPage {
   readonly editingName = signal(false);
   readonly busy = signal(false);
   readonly message = signal<string | null>(null);
+  readonly nameError = signal<string | null>(null);
+  private readonly nameModal = viewChild(IonModal);
+  private readonly active = signal(true);
+  private viewGeneration = 0;
+  protected readonly canDismissName = () => !this.active() || !this.busy() || this.session.status() !== 'signed-in';
   readonly confirmSignOut = signal(false);
   protected readonly signOutButtons = [
     { text: 'Cancel', role: 'cancel' },
@@ -67,9 +76,22 @@ export class AccountPage {
   ];
 
   editName(current: string): void {
+    if (!this.active() || this.busy()) return;
     this.name.reset(current);
     this.message.set(null);
+    this.nameError.set(null);
     this.editingName.set(true);
+  }
+
+  closeName(): void {
+    if (!this.canDismissName()) return;
+    this.editingName.set(false);
+  }
+
+  nameDismissed(): void {
+    this.editingName.set(false);
+    this.name.reset();
+    this.nameError.set(null);
   }
 
   async saveName(): Promise<void> {
@@ -79,19 +101,37 @@ export class AccountPage {
       return;
     }
     const generation = this.session.sessionGeneration();
+    const view = this.viewGeneration;
+    if (!this.active() || this.session.status() !== 'signed-in') return;
     this.busy.set(true);
+    this.nameError.set(null);
     try {
       const updated = await firstValueFrom(this.api.updateProfile(value));
       if (generation !== this.session.sessionGeneration() || this.session.status() !== 'signed-in')
         return;
       this.session.setUser(updated);
-      this.editingName.set(false);
-      this.message.set('Name updated.');
+      if (view === this.viewGeneration && this.active()) {
+        this.editingName.set(false);
+        this.message.set('Name updated.');
+      }
     } catch (error) {
-      this.message.set(authErrorMessage(error));
+      if (generation === this.session.sessionGeneration() && view === this.viewGeneration && this.active() && this.session.status() === 'signed-in')
+        this.nameError.set(authErrorMessage(error));
     } finally {
       this.busy.set(false);
     }
+  }
+
+  ionViewWillEnter(): void { this.active.set(true); }
+
+  ionViewWillLeave(): void {
+    this.active.set(false);
+    this.viewGeneration++;
+    this.editingName.set(false);
+    this.confirmSignOut.set(false);
+    this.name.reset();
+    this.nameError.set(null);
+    void this.nameModal()?.dismiss(undefined, 'view-leave').catch(() => undefined);
   }
 
   async signOut(): Promise<void> {

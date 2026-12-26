@@ -21,10 +21,13 @@ export class PlacePickerComponent {
   private readonly config = inject(APP_CONFIG);
   private readonly container = viewChild.required<ElementRef<HTMLElement>>('container');
   private map?: MapLibreMap;
+  private resizeObserver?: ResizeObserver;
   readonly latitude = signal('');
   readonly longitude = signal('');
   readonly hasMap = signal(false);
   readonly mapError = signal(false);
+  readonly manualCoordinates = signal(false);
+  private readonly manualEdited = signal(false);
   readonly position = computed<LngLat | null>(() => {
     const lat = this.latitude().trim(), lng = this.longitude().trim();
     if (!lat || !lng) return null;
@@ -32,9 +35,11 @@ export class PlacePickerComponent {
     return isPhilippinePosition(point) ? point : null;
   });
 
+  readonly canConfirm = computed(() => !!this.position() && (this.hasMap() || this.manualEdited() || !!this.initial()));
+
   constructor() {
     afterNextRender(() => this.init());
-    inject(DestroyRef).onDestroy(() => this.map?.remove());
+    inject(DestroyRef).onDestroy(() => { this.resizeObserver?.disconnect(); this.map?.remove(); });
   }
 
   private init(): void {
@@ -55,7 +60,11 @@ export class PlacePickerComponent {
         pitchWithRotate: false,
       });
       this.map.addControl(new AttributionControl({ compact: true }), 'bottom-right');
-      this.map.on('load', () => this.hasMap.set(true));
+      if (typeof ResizeObserver !== 'undefined') {
+        this.resizeObserver = new ResizeObserver(() => this.map?.resize());
+        this.resizeObserver.observe(this.container().nativeElement);
+      }
+      this.map.on('load', () => { this.hasMap.set(true); this.mapError.set(false); });
       this.map.on('error', () => { if (!this.hasMap()) this.mapError.set(true); });
       this.map.on('moveend', event => {
         if (!event.originalEvent) return;
@@ -80,15 +89,31 @@ export class PlacePickerComponent {
   }
 
   editCoordinate(axis: 'lat' | 'lng', value: string | number | null | undefined): void {
+    this.manualEdited.set(true);
     (axis === 'lat' ? this.latitude : this.longitude).set(String(value ?? ''));
   }
 
   centerCoordinates(): void {
     const point = this.position();
-    if (point) this.map?.jumpTo({ center: point });
+    if (point && this.map && this.hasMap()) {
+      this.map.jumpTo({ center: point });
+      const center = this.map.getCenter();
+      this.setPosition([center.lng, center.lat]);
+    }
+  }
+
+  toggleManualCoordinates(): void {
+    if (this.manualCoordinates()) {
+      if (!this.position()) return;
+      // Reconcile typed coordinates with the visible pin before hiding the fields.
+      this.centerCoordinates();
+    }
+    this.manualCoordinates.update(open => !open);
   }
 
   confirm(): void {
+    if (!this.canConfirm()) return;
+    if (this.manualCoordinates() && this.hasMap()) this.centerCoordinates();
     const point = this.position();
     if (!point) return;
     const initial = this.initial();

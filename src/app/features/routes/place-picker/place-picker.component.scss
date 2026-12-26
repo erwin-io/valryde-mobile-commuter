@@ -1,11 +1,13 @@
 .picker { margin: 12px 0; }
 h2 { font-size: 17px; margin: 10px 0 6px; }
 p { color: var(--valryde-muted); font-size: 14px; margin: 0 0 12px; }
-.map-wrap { height: 230px; position: relative; border: 1px solid var(--valryde-border, #ddd); border-radius: 12px; overflow: hidden; }
+.map-wrap { height: clamp(170px, 29dvh, 280px); position: relative; border: 1px solid var(--valryde-border, #ddd); border-radius: 12px; overflow: hidden; }
 .map { width: 100%; height: 100%; }
 .crosshair { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: var(--ion-color-primary); background: var(--ion-background-color); font-size: 24px; font-weight: 800; border-radius: 50%; width: 28px; height: 28px; line-height: 28px; text-align: center; pointer-events: none; }
 .map-fallback { position: absolute; inset: 0; display: grid; place-content: center; background: var(--ion-background-color); padding: 20px; text-align: center; }
 .coordinates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
-.actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 8px; }
+.actions { margin-top: 10px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 8px; }
 .actions ion-button { margin: 0; --padding-start: 8px; --padding-end: 8px; }
 ion-button { min-height: 44px; margin: 4px 0; }
+
+.manual-toggle { display: block; margin: 2px auto 0; font-size: 13px; }

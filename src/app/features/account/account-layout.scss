@@ -103,17 +103,6 @@ ion-header::after {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.inline-actions {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 0 16px 12px;
-}
-.profile-list .account-form {
-  padding: 12px 16px 0;
-}
-
 /* The account flow uses calm native form surfaces and one prominent action per screen. */
 .account-eyebrow {
   display: block;

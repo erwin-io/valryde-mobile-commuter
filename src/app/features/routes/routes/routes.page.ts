@@ -2,6 +2,8 @@ import { Component, DestroyRef, computed, effect, inject, signal, untracked, vie
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, ParamMap, Router } from '@angular/router';
+import { IonButtons } from '@ionic/angular/ion-buttons';
+import { IonModal } from '@ionic/angular/ion-modal';
 import { IonButton } from '@ionic/angular/ion-button';
 import { IonContent } from '@ionic/angular/ion-content';
 import { IonHeader } from '@ionic/angular/ion-header';
@@ -24,7 +26,7 @@ import { IonSkeletonText } from '@ionic/angular/ion-skeleton-text';
 import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { addIcons } from 'ionicons';
-import { busOutline, chevronForwardOutline, locationOutline, mapOutline, navigateOutline } from 'ionicons/icons';
+import { arrowBackOutline, closeOutline, busOutline, chevronForwardOutline, locationOutline, mapOutline, navigateOutline } from 'ionicons/icons';
 import { Subject, debounceTime, firstValueFrom, map, takeUntil } from 'rxjs';
 import { ApiFailure, failureCopy, toApiFailure } from '../../../core/api-failure';
 import { StatePanelComponent } from '../../../shared/state-panel/state-panel.component';
@@ -33,11 +35,11 @@ import { RouteListItemComponent } from '../route-list-item/route-list-item.compo
 import { ExploreCity, ExploreRoute, ExploreScope, TransitExploreService } from '../transit-explore.service';
 import { SessionService } from '../../../core/auth/session.service';
 import { LocationService } from '../../map/location.service';
-import { AuthContinuationService } from '../../account/auth-continuation.service';
+import { AuthContinuationIntent, AuthContinuationService } from '../../account/auth-continuation.service';
 import { TransitNavigationIntentService } from '../transit-navigation-intent.service';
 import { JourneyDraftService, JourneyEndpoint } from '../journey-draft.service';
 import { PlaceAutocompleteService } from '../place-autocomplete.service';
-import { Place } from '../trip-planner.service';
+import { DirectRouteCandidate, Place } from '../trip-planner.service';
 import { SelectedPlace, isPhilippinePosition, selectedPlace, validViewport } from '../place-selection';
 import { SavedPlacesService, SavedPlaceKind } from '../../favorites/saved-places.service';
 import { PlacePickerComponent } from '../place-picker/place-picker.component';
@@ -68,6 +70,8 @@ type ListStatus = 'loading' | 'ready' | 'error';
     IonInfiniteScroll,
     IonInfiniteScrollContent,
     IonButton,
+    IonButtons,
+    IonModal,
     RouteListItemComponent,
     StatePanelComponent,
     TripPlannerComponent,
@@ -103,6 +107,17 @@ export class RoutesPage {
   private initialized = false;
   private readonly searchbar = viewChild(IonSearchbar);
   private readonly planner = viewChild(TripPlannerComponent);
+  private readonly modal = viewChild(IonModal);
+  protected readonly taskOpen = computed(() => this.tripOpen() || !!this.chosenPlace() || this.pickingPlace());
+  protected readonly taskClosing = signal(false);
+  private pendingTrip = false;
+  private dismissalGeneration = 0;
+  private savedPlaceGeneration = 0;
+  private pendingSavedId: string | null = null;
+  protected readonly nestedTask = computed(() => this.tripOpen() ? !!this.planner()?.picking() : this.pickingPlace() && !!this.chosenPlace());
+  protected readonly taskTitle = computed(() => this.tripOpen()
+    ? this.planner()?.picking() ? this.planner()?.field() === 'destination' ? 'Choose destination' : 'Choose starting point' : 'Plan a direct trip'
+    : this.pickingPlace() ? 'Choose location' : 'Place details');
   private active = true;
   private dirty = false;
   private focusSearch = false;
@@ -142,7 +157,7 @@ export class RoutesPage {
   );
 
   constructor() {
-    addIcons({ busOutline, chevronForwardOutline, locationOutline, mapOutline, navigateOutline });
+    addIcons({ arrowBackOutline, closeOutline, busOutline, chevronForwardOutline, locationOutline, mapOutline, navigateOutline });
     const destroyRef = inject(DestroyRef);
     this.search.valueChanges
       .pipe(
@@ -157,6 +172,7 @@ export class RoutesPage {
         else this.dirty = true;
       });
     this.search.valueChanges.pipe(takeUntilDestroyed()).subscribe(value => {
+      this.invalidateSavedPlace();
       this.chosenPlace.set(null);
       this.pickingPlace.set(false);
       this.notice.set('');
@@ -168,8 +184,11 @@ export class RoutesPage {
       const status = this.session.status();
       const user = this.session.user?.()?.id;
       if (previousStatus === 'signed-in' && (status !== 'signed-in' || previousUser !== user)) untracked(() => {
+        this.dismissalGeneration++;
+        this.invalidateSavedPlace();
+        this.pendingTrip = false;
         this.placeSearch.clear();
-        this.chosenPlace.set(null);
+        this.clearTask();
         this.draft.clear();
       });
       previousStatus = status;
@@ -179,6 +198,9 @@ export class RoutesPage {
     });
     this.activated.queryParamMap.pipe(takeUntilDestroyed()).subscribe(params => this.applyScope(params));
     destroyRef.onDestroy(() => {
+      this.active = false;
+      this.dismissalGeneration++;
+      this.invalidateSavedPlace();
       this.locationGeneration++;
       this.requestSeq++;
       this.cancelActiveRequest();
@@ -320,7 +342,8 @@ export class RoutesPage {
     const city = this.cityOptions().find(item => item.id === this.cityId());
     if (!city) return;
     const [west, south, east, north] = city.bounds;
-    this.viewPlace({ label: city.name, position: [(west + east) / 2, (south + north) / 2], viewport: city.bounds });
+    this.navigationIntent.focusPlace({ label: city.name, position: [(west + east) / 2, (south + north) / 2], viewport: city.bounds });
+    void this.router.navigate(['/tabs/map']);
   }
 
   protected async loadCities(): Promise<void> {
@@ -340,13 +363,16 @@ export class RoutesPage {
   }
 
   protected openPlace(place: SelectedPlace): void {
+    if (this.taskClosing()) return;
+    this.invalidateSavedPlace();
     this.placeSearch.clear();
     this.chosenPlace.set(place);
     this.pickingPlace.set(false);
     void this.saved.rememberPlace(place).catch(() => this.notice.set('Recent searches could not be saved.'));
   }
 
-  protected viewPlace(place: SelectedPlace): void {
+  protected async viewPlace(place: SelectedPlace): Promise<void> {
+    if (!await this.dismissTask(false)) return;
     this.navigationIntent.focusPlace(place);
     void this.router.navigate(['/tabs/map']);
   }
@@ -358,6 +384,13 @@ export class RoutesPage {
   }
 
   protected openTrip(): void {
+    this.invalidateSavedPlace();
+    if (this.taskClosing()) {
+      this.pendingTrip = true;
+      return;
+    }
+    this.chosenPlace.set(null);
+    this.pickingPlace.set(false);
     this.placeSearch.clear();
     if (this.requestCancel) {
       this.dirty = true;
@@ -368,8 +401,71 @@ export class RoutesPage {
     this.tripOpen.set(true);
   }
 
-  protected closeTrip(): void {
+  protected closeTrip(): void { void this.dismissTask(true); }
+
+  protected openExplorePicker(): void {
+    if (!this.taskClosing()) {
+      this.invalidateSavedPlace();
+      this.placeSearch.clear();
+      this.pickingPlace.set(true);
+    }
+  }
+
+  protected cancelExplorePicker(): void {
+    if (this.chosenPlace()) this.pickingPlace.set(false);
+    else void this.dismissTask(true);
+  }
+
+  protected taskBack(): void {
+    if (this.taskClosing()) return;
+    if (this.tripOpen() && this.planner()?.picking()) this.planner()?.cancelPicker();
+    else if (this.pickingPlace() && this.chosenPlace()) this.pickingPlace.set(false);
+    else void this.dismissTask(true);
+  }
+
+  protected taskDismissed(event: CustomEvent<{ role?: string }>): void {
+    if (event.detail.role === 'task-close' || this.taskClosing() || !this.taskOpen()) return;
+    this.clearTask();
+    if (this.active) this.resumeBrowse();
+  }
+
+  private clearTask(): void {
+    this.planner()?.suspend();
     this.tripOpen.set(false);
+    this.chosenPlace.set(null);
+    this.pickingPlace.set(false);
+  }
+
+  private async dismissTask(resume: boolean): Promise<boolean> {
+    if (this.taskClosing() || !this.active) return false;
+    const generation = this.dismissalGeneration;
+    if (!this.taskOpen()) {
+      if (resume && this.active) this.resumeBrowse();
+      return true;
+    }
+    this.taskClosing.set(true);
+    try {
+      // Keep the task content mounted during the native close animation.
+      this.planner()?.suspend();
+      try {
+        await this.modal()?.dismiss(undefined, 'task-close');
+      } catch {
+        // If the overlay is still presenting, the isOpen transition below closes it.
+      }
+      if (!this.active || generation !== this.dismissalGeneration) return false;
+      this.clearTask();
+      if (resume) this.resumeBrowse();
+      return true;
+    } finally {
+      this.taskClosing.set(false);
+      if (this.pendingTrip) {
+        this.pendingTrip = false;
+        if (this.active && (resume || generation !== this.dismissalGeneration)) this.openTrip();
+      }
+    }
+  }
+
+  private resumeBrowse(): void {
     if (this.dirty || this.status() === 'loading') {
       this.dirty = false;
       void this.load(true);
@@ -378,13 +474,25 @@ export class RoutesPage {
     if (query && this.signedIn() && !/^[0-9]{1,3}[a-z]$/i.test(query)) this.placeSearch.schedule(query, true);
   }
 
+  protected async openTripRoute(candidate: DirectRouteCandidate): Promise<void> {
+    if (!await this.dismissTask(false)) return;
+    void this.router.navigate(['/tabs/map'], {
+      queryParams: { route: candidate.route.id, direction: candidate.direction.id },
+    });
+  }
+
+  protected async signInForTrip(intent: AuthContinuationIntent): Promise<void> {
+    if (!await this.dismissTask(false)) return;
+    void this.continuation.requestSignIn(intent);
+  }
+
   protected readonly nearbyRadius = computed(() => {
     const scope = this.scope();
     return scope.mode === 'nearby' ? (scope.radiusM ?? 1000) / 1000 : 1;
   });
 
-  protected nearbyPlace(place: SelectedPlace): void {
-    this.chosenPlace.set(null);
+  protected async nearbyPlace(place: SelectedPlace): Promise<void> {
+    if (!await this.dismissTask(false)) return;
     this.search.setValue('', { emitEvent: false });
     this.query.set('');
     this.changeScope({ mode: 'nearby', lat: place.position[1], lng: place.position[0] });
@@ -427,9 +535,8 @@ export class RoutesPage {
   }
 
   private consumeScopeIntent(scope: ExploreScope): void {
-    this.tripOpen.set(false);
-    this.chosenPlace.set(null);
-    this.pickingPlace.set(false);
+    this.invalidateSavedPlace();
+    this.clearTask();
     this.placeSearch.clear();
     this.search.setValue('', { emitEvent: false });
     this.query.set('');
@@ -445,21 +552,37 @@ export class RoutesPage {
   }
 
   private applyScope(params: ParamMap): void {
+    this.dismissalGeneration++;
+    this.invalidateSavedPlace();
     const alreadyInitialized = this.initialized;
     this.initialized = true;
     if (params.get('focus') === 'trip') this.openTrip();
     if (params.get('focus') === 'search') {
-      this.tripOpen.set(false);
+      this.clearTask();
       this.focusSearch = true;
     }
-    const savedId = params.get('savedPlace');
-    if (savedId) void this.saved.load().then(() => {
-      const item = this.saved.saved().find(value => value.id === savedId);
-      if (item) { this.tripOpen.set(false); this.openPlace(item.place); }
-    });
     const intent = this.navigationIntent.takeScope();
     if (intent) { this.consumeScopeIntent(intent); return; }
     if (!alreadyInitialized) this.changeScope({ mode: 'all' });
+    this.pendingSavedId = params.get('savedPlace');
+    this.resolveSavedPlace();
+  }
+
+  private invalidateSavedPlace(): void {
+    this.savedPlaceGeneration++;
+    this.pendingSavedId = null;
+  }
+
+  private resolveSavedPlace(): void {
+    const savedId = this.pendingSavedId;
+    if (!savedId || !this.active) return;
+    this.pendingSavedId = null;
+    const generation = ++this.savedPlaceGeneration;
+    void this.saved.load().then(() => {
+      if (!this.active || generation !== this.savedPlaceGeneration || this.taskClosing()) return;
+      const item = this.saved.saved().find(value => value.id === savedId);
+      if (item) { this.tripOpen.set(false); this.openPlace(item.place); }
+    });
   }
 
   private resumeAuth(): void {
@@ -481,6 +604,7 @@ export class RoutesPage {
       this.dirty = false;
       void this.load(true);
     }
+    this.resolveSavedPlace();
     const query = this.search.value.trim();
     if (!this.tripOpen() && !this.chosenPlace() && query && this.signedIn() && !/^[0-9]{1,3}[a-z]$/i.test(query))
       this.placeSearch.schedule(query, true);
@@ -495,11 +619,14 @@ export class RoutesPage {
 
   ionViewWillLeave(): void {
     this.active = false;
+    this.dismissalGeneration++;
+    this.invalidateSavedPlace();
     this.locationGeneration++;
     this.locating.set(false);
     this.placeSearch.clear();
-    this.pickingPlace.set(false);
-    this.planner()?.suspend();
+    this.pendingTrip = false;
+    this.clearTask();
+    void this.modal()?.dismiss(undefined, 'task-close').catch(() => undefined);
     if (this.requestCancel) {
       this.dirty = true;
       this.requestSeq++;

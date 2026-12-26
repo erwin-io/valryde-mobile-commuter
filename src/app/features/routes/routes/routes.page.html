@@ -1,7 +1,6 @@
 <ion-header class="explore-header ion-no-border">
   <ion-toolbar><ion-title>Explore transit</ion-title></ion-toolbar>
-  @if (!tripOpen()) {
-    <ion-toolbar class="search-toolbar">
+  <ion-toolbar class="search-toolbar">
       <ion-searchbar
         class="explore-search"
         mode="ios"
@@ -12,65 +11,20 @@
         [debounce]="0"
         inputmode="search"
       />
-    </ion-toolbar>
-  }
+  </ion-toolbar>
 </ion-header>
 <ion-content>
-  @if (tripOpen()) {
-    <app-trip-planner (browse)="closeTrip()" />
-  } @else {
     <ion-refresher slot="fixed" (ionRefresh)="refresh($any($event.target))"
       ><ion-refresher-content
     /></ion-refresher>
-    @if (!chosenPlace()) {
-      <section class="overview">
+    <section class="overview">
         <h1>Find your jeepney</h1>
         <p>Find a route or choose a place to see nearby transit.</p>
         <ion-button class="plan-action" expand="block" fill="outline" (click)="openTrip()"><ion-icon slot="start" name="navigate-outline" aria-hidden="true" />Plan a direct trip<ion-icon slot="end" name="chevron-forward-outline" aria-hidden="true" /></ion-button>
-      </section>
-    }
+    </section>
     @if (notice()) {
       <ion-note class="message" role="status">{{ notice() }}</ion-note>
     }
-    @if (chosenPlace(); as place) {
-      @if (pickingPlace()) {
-        <section class="place-card">
-          <app-place-picker
-            [initial]="place"
-            (confirmed)="openPlace($event)"
-            (cancelled)="pickingPlace.set(false)"
-          />
-        </section>
-      } @else {
-        <section class="place-card" aria-label="Place details">
-          <ion-button
-            fill="clear"
-            size="small"
-            (click)="chosenPlace.set(null); pickingPlace.set(false)"
-            >Back to results</ion-button
-          >
-          <h2>{{ place.name || place.label }}</h2>
-          @if (place.name && place.name !== place.label) {
-            <p>{{ place.label }}</p>
-          }
-          @if (place.attribution) {
-            <ion-note>{{ place.attribution }}</ion-note>
-          }
-          <div class="place-actions">
-            <ion-button class="place-main-action" expand="block" (click)="planPlace(place, 'destination')">Directions</ion-button>
-            <ion-button expand="block" fill="outline" (click)="viewPlace(place)">View on map</ion-button>
-            <ion-button expand="block" fill="outline" (click)="pickingPlace.set(true)">Adjust map pin</ion-button>
-            <ion-button expand="block" fill="outline" (click)="nearbyPlace(place)">Nearby transit</ion-button>
-            <ion-button expand="block" fill="outline" (click)="planPlace(place, 'origin')">Use as start</ion-button>
-          </div>
-          <div class="place-save-actions" aria-label="Save this place">
-            <ion-button class="place-main-action" expand="block" fill="outline" (click)="savePlace(place, 'place')">Save place</ion-button>
-            <ion-button expand="block" fill="clear" (click)="savePlace(place, 'home')">Set Home</ion-button>
-            <ion-button expand="block" fill="clear" (click)="savePlace(place, 'work')">Set Work</ion-button>
-          </div>
-        </section>
-      }
-    } @else {
       <section class="scope-controls">
         <h2 id="coverage-heading" class="coverage-heading">Browse by</h2>
         <ion-segment
@@ -197,15 +151,7 @@
               <p>No matching places.</p>
             }
           }
-          <ion-button fill="clear" (click)="pickingPlace.set(!pickingPlace())"
-            >Choose on map</ion-button
-          >
-          @if (pickingPlace()) {
-            <app-place-picker
-              (confirmed)="openPlace($event)"
-              (cancelled)="pickingPlace.set(false)"
-            />
-          }
+          <ion-button fill="clear" (click)="openExplorePicker()">Choose on map</ion-button>
         </section>
       }
       @if (scopeReady() && (!exactMatch() || otherRoutes().length || hasMore() || status() !== 'ready')) {
@@ -289,6 +235,58 @@
           }
         </section>
       }
-    }
-  }
 </ion-content>
+
+<ion-modal class="task-modal" [isOpen]="taskOpen()"
+  [attr.aria-label]="taskTitle()" (didDismiss)="taskDismissed($event)">
+  <ng-template>
+    <div class="ion-page">
+      <ion-header class="ion-no-border task-header">
+        <ion-toolbar>
+          <ion-buttons slot="start">
+            @if (nestedTask()) {
+              <ion-button (click)="taskBack()" [disabled]="taskClosing()" aria-label="Back">
+                <ion-icon slot="icon-only" name="arrow-back-outline" aria-hidden="true" />
+              </ion-button>
+            } @else {
+              <ion-button (click)="taskBack()" [disabled]="taskClosing()" aria-label="Close">
+                <ion-icon slot="icon-only" name="close-outline" aria-hidden="true" />
+              </ion-button>
+            }
+          </ion-buttons>
+          <ion-title>{{ taskTitle() }}</ion-title>
+        </ion-toolbar>
+      </ion-header>
+      <ion-content class="task-content">
+        @if (tripOpen()) {
+          <app-trip-planner (browse)="closeTrip()" (routeSelected)="openTripRoute($event)" (signInRequested)="signInForTrip($event)" />
+        } @else if (pickingPlace()) {
+          <div class="task-picker"><app-place-picker [initial]="chosenPlace()" (confirmed)="openPlace($event)" (cancelled)="cancelExplorePicker()" /></div>
+        } @else if (chosenPlace(); as place) {
+          <section class="task-place" aria-label="Place details">
+          <h2>{{ place.name || place.label }}</h2>
+          @if (place.name && place.name !== place.label) {
+            <p>{{ place.label }}</p>
+          }
+          @if (place.attribution) {
+            <ion-note>{{ place.attribution }}</ion-note>
+          }
+          <div class="place-actions">
+            <ion-button class="place-main-action" expand="block" (click)="planPlace(place, 'destination')">Directions</ion-button>
+            <ion-button expand="block" fill="outline" (click)="viewPlace(place)">View on map</ion-button>
+            <ion-button expand="block" fill="outline" (click)="openExplorePicker()">Adjust map pin</ion-button>
+            <ion-button expand="block" fill="outline" (click)="nearbyPlace(place)">Nearby transit</ion-button>
+            <ion-button expand="block" fill="outline" (click)="planPlace(place, 'origin')">Use as start</ion-button>
+          </div>
+          <div class="place-save-actions" aria-label="Save this place">
+            <ion-button class="place-main-action" expand="block" fill="outline" (click)="savePlace(place, 'place')">Save place</ion-button>
+            <ion-button expand="block" fill="clear" (click)="savePlace(place, 'home')">Set Home</ion-button>
+            <ion-button expand="block" fill="clear" (click)="savePlace(place, 'work')">Set Work</ion-button>
+          </div>
+        </section>
+          @if (notice()) { <ion-note class="message" role="status">{{ notice() }}</ion-note> }
+        }
+      </ion-content>
+    </div>
+  </ng-template>
+</ion-modal>

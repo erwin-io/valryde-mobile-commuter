@@ -2,9 +2,8 @@ import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { provideRouter } from '@angular/router';
 import { Subject, firstValueFrom, of, throwError } from 'rxjs';
-import { AuthContinuationService } from '../account/auth-continuation.service';
 import { APP_CONFIG } from '../../core/app-config';
 import { REQUIRES_AUTH } from '../../core/auth/auth-api.service';
 import { SessionService, SessionStatus } from '../../core/auth/session.service';
@@ -71,7 +70,7 @@ describe('TripPlannerComponent', () => {
         { provide: SessionService, useValue: { status } },
         { provide: TripPlannerService, useValue: { search, discover } },
         { provide: LocationService, useValue: { locate } },
-        { provide: AuthContinuationService, useValue: { requestSignIn: vi.fn() } },
+        { provide: APP_CONFIG, useValue: { defaultCenter: [123.9, 10.3], defaultZoom: 13, mapStyleUrl: 'https://example.invalid/style.json' } },
       ],
     });
     const fixture = TestBed.createComponent(TripPlannerComponent);
@@ -97,9 +96,12 @@ describe('TripPlannerComponent', () => {
   }
 
   it('requires a signed-in account for place search and leaves public route browsing available', async () => {
-    const { component, text } = await setup('signed-out');
+    const { fixture, component, text } = await setup('signed-out');
+    component.chooseField('origin');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(component.picking()).toBe(true);
     expect(text()).toContain('Sign in to search places');
-    expect(text()).toContain('Browse routes instead');
     component.updateQuery('Carbon');
     component.searchPlaces();
     expect(search).not.toHaveBeenCalled();
@@ -125,8 +127,9 @@ describe('TripPlannerComponent', () => {
     const { component } = await setup();
     chooseOrigin(component);
     component.chooseField('origin');
-    component.openPicker();
+    expect(component.picking()).toBe(true);
     component.cancelPicker();
+    expect(component.picking()).toBe(false);
     expect(component.origin()?.label).toBe(carbon.label);
   });
 
@@ -148,13 +151,15 @@ describe('TripPlannerComponent', () => {
     expect(text()).toContain('120 m from start');
     expect(text()).toContain('340 m from destination');
     expect(text()).toContain(attribution);
-    const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const selected = vi.fn();
+    component.routeSelected.subscribe(selected);
     component.open(result);
-    expect(nav).toHaveBeenCalledWith(['/tabs/map'], { queryParams:{ route:'r1', direction:'d1' } });
+    expect(selected).toHaveBeenCalledWith(result);
   });
 
   it('permits manual origin after denied location and reports no direct route found', async () => {
     const { fixture, component, text } = await setup();
+    component.chooseField('origin');
     locate.mockResolvedValue({ kind:'denied' });
     await component.useCurrentLocation();
     await fixture.whenStable();
@@ -170,12 +175,12 @@ describe('TripPlannerComponent', () => {
 
   it('shows a 503 provider-disabled fallback and no raw server error or fake results', async () => {
     const { fixture, component, text } = await setup();
+    component.chooseField('origin');
     search.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status:503, error:{ error:{ code:'GEOCODER_UNAVAILABLE', message:'internal details' } } })));
     component.updateQuery('Carbon');
     component.searchPlaces();
     await fixture.whenStable();
     expect(text()).toContain('Place search is temporarily unavailable');
-    expect(text()).toContain('Browse routes instead');
     expect(text()).not.toContain('internal details');
     expect(component.places()).toEqual([]);
   });
@@ -234,4 +239,23 @@ describe('TripPlannerComponent', () => {
     expect(component.destination()).toBeNull();
     expect(pending.observed).toBe(false);
   });
+  it('opens the location picker directly from each endpoint, and emits auth continuation', async () => {
+    const { component } = await setup('signed-out');
+    expect(component.picking()).toBe(false);
+    component.chooseField('origin');
+    expect(component.picking()).toBe(true);
+    component.confirmPin({ label: 'Manual origin', position: [carbon.lng, carbon.lat] });
+    expect(component.picking()).toBe(false);
+    component.chooseField('destination');
+    expect(component.picking()).toBe(true);
+    component.updateQuery('IT Park');
+    const requested = vi.fn();
+    component.signInRequested.subscribe(requested);
+    component.signIn();
+    expect(requested).toHaveBeenCalledWith({ target: 'routes', action: 'trip-address', field: 'destination', query: 'IT Park' });
+    component.cancelPicker();
+    expect(component.origin()?.label).toBe('Manual origin');
+    expect(component.destination()).toBeNull();
+  });
+
 });

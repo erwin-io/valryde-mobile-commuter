@@ -63,50 +63,12 @@
           </div>
           <ion-list class="profile-list" inset>
             <ion-list-header><ion-label>Profile</ion-label></ion-list-header>
-            @if (editingName()) {
-              <form
-                class="account-form"
-                [attr.aria-busy]="busy()"
-                [formGroup]="nameForm"
-                (ngSubmit)="saveName()"
-              >
-                <ion-input
-                  fill="outline"
-                  mode="md"
-                  [readonly]="busy()"
-                  formControlName="name"
-                  [class.ion-touched]="name.touched"
-                  [class.ion-untouched]="!name.touched"
-                  label="Name"
-                  labelPlacement="floating"
-                  autocomplete="name"
-                  [maxlength]="120"
-                  errorText="Enter a name of up to 120 characters."
-                />
-                <div class="inline-actions">
-                  <ion-button
-                    type="button"
-                    fill="clear"
-                    [disabled]="busy()"
-                    (click)="editingName.set(false)"
-                    >Cancel</ion-button
-                  >
-                  <ion-button type="submit" [disabled]="busy()">
-                    @if (busy()) {
-                      <ion-spinner aria-hidden="true" />
-                    }
-                    {{ busy() ? 'Saving...' : 'Save' }}</ion-button
-                  >
-                </div>
-              </form>
-            } @else {
-              <ion-item button detail (click)="editName(user.displayName)">
-                <ion-label>
-                  <p>Name</p>
-                  <h2>{{ user.displayName }}</h2>
-                </ion-label>
-              </ion-item>
-            }
+            <ion-item button detail (click)="editName(user.displayName)">
+              <ion-label>
+                <p>Name</p>
+                <h2>{{ user.displayName }}</h2>
+              </ion-label>
+            </ion-item>
             <ion-item button detail routerLink="/tabs/account/change-email">
               <ion-label>
                 <p>Email</p>
@@ -144,3 +106,52 @@
     }
   </div>
 </ion-content>
+
+<ion-modal
+  class="task-modal"
+  aria-label="Edit profile name"
+  [isOpen]="editingName() && session.status() === 'signed-in'"
+  [canDismiss]="canDismissName"
+  (didDismiss)="nameDismissed()"
+>
+  <ng-template>
+    <ion-header>
+      <ion-toolbar>
+        <ion-buttons slot="start">
+          <ion-button [disabled]="busy()" (click)="closeName()">Cancel</ion-button>
+        </ion-buttons>
+        <ion-title>Edit profile name</ion-title>
+      </ion-toolbar>
+    </ion-header>
+    <ion-content>
+      <div class="account-layout">
+        <div class="account-intro">
+          <h1>What should we call you?</h1>
+          <p>This name appears on your VALRYDE account.</p>
+        </div>
+        <form class="account-form" [formGroup]="nameForm" [attr.aria-busy]="busy()" (ngSubmit)="saveName()">
+          <ion-input
+            fill="outline"
+            mode="md"
+            [readonly]="busy()"
+            formControlName="name"
+            [class.ion-touched]="name.touched"
+            [class.ion-untouched]="!name.touched"
+            label="Name"
+            labelPlacement="floating"
+            autocomplete="name"
+            [maxlength]="120"
+            errorText="Enter a name of up to 120 characters."
+          />
+          @if (nameError(); as error) {
+            <ion-note class="message" role="alert" color="danger">{{ error }}</ion-note>
+          }
+          <ion-button class="action" type="submit" expand="block" [disabled]="busy()">
+            @if (busy()) { <ion-spinner aria-hidden="true" /> }
+            {{ busy() ? 'Saving...' : 'Save name' }}
+          </ion-button>
+        </form>
+      </div>
+    </ion-content>
+  </ng-template>
+</ion-modal>

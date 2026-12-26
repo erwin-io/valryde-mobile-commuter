@@ -5,11 +5,14 @@ import { AuthContinuationService } from '../../account/auth-continuation.service
 import { LocationService } from '../../map/location.service';
 import { TripPlannerService } from '../trip-planner.service';
 import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { Router, convertToParamMap, provideRouter } from '@angular/router';
 import { Subject, of } from 'rxjs';
 import { RoutesPage } from './routes.page';
 import { exploreRoute } from '../explore-test-fixtures';
+import { SavedPlacesService } from '../../favorites/saved-places.service';
+import { JourneyDraftService } from '../journey-draft.service';
 import { TransitNavigationIntentService } from '../transit-navigation-intent.service';
+import { DirectRouteCandidate } from '../trip-planner.service';
 import { ExplorePage, TransitExploreService } from '../transit-explore.service';
 
 describe('RoutesPage', () => {
@@ -282,4 +285,71 @@ describe('RoutesPage', () => {
     p.open(exploreRoute());
     expect(navigate).toHaveBeenCalledWith(['/tabs/map'], { queryParams: { route: 'route-1' } });
   });
+  it('uses one full-screen native task modal and preserves confirmed draft after native dismissal', async () => {
+    const { page: p, fixture } = await setup();
+    const modal = fixture.nativeElement.querySelector('ion-modal.task-modal') as HTMLElement;
+    expect(modal).not.toBeNull();
+    const draft = TestBed.inject(JourneyDraftService);
+    const origin = { label: 'Parkmall', position: [123.9267, 10.3244] as [number, number] };
+    draft.set('origin', origin);
+    p['openTrip']();
+    expect(p['taskOpen']()).toBe(true);
+    p['taskDismissed'](new CustomEvent('didDismiss', { detail: { role: 'backdrop' } }));
+    expect(p['taskOpen']()).toBe(false);
+    expect(draft.origin()).toEqual(origin);
+    p['openTrip']();
+    expect(p['taskOpen']()).toBe(true);
+  });
+
+  it('awaits the native modal dismissal before opening a selected route', async () => {
+    const { page: p } = await setup();
+    p['openTrip']();
+    const modal = p['modal']();
+    expect(modal).toBeDefined();
+    let finish!: (value: boolean) => void;
+    const dismiss = vi.spyOn(modal!, 'dismiss').mockReturnValue(new Promise<boolean>(resolve => finish = resolve));
+    const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const candidate: DirectRouteCandidate = {
+      route: { id: 'r1', routeCode: '01K', publicName: 'Route', routeColorHex: '#FF0000' },
+      direction: { id: 'd1', directionLabel: 'To Urgello', originName: 'Parkmall', destinationName: 'Urgello' },
+      originDistanceM: 50, destinationDistanceM: 70,
+    };
+    const pending = p['openTripRoute'](candidate);
+    expect(dismiss).toHaveBeenCalledWith(undefined, 'task-close');
+    expect(nav).not.toHaveBeenCalled();
+    expect(p['tripOpen']()).toBe(true);
+    finish(true);
+    await pending;
+    expect(p['taskOpen']()).toBe(false);
+    expect(nav).toHaveBeenCalledWith(['/tabs/map'], { queryParams: { route: 'r1', direction: 'd1' } });
+  });
+
+  it('does not open a delayed saved-place overlay after leaving Explorer', async () => {
+    const { page: p } = await setup();
+    const saved = TestBed.inject(SavedPlacesService);
+    let finish!: () => void;
+    vi.spyOn(saved, 'load').mockReturnValue(new Promise<void>(resolve => finish = resolve));
+    vi.spyOn(saved, 'saved').mockReturnValue([{ id: 'home', kind: 'home', savedAt: 1, place: { label: 'Home', position: [123.9, 10.3] } }]);
+    p['applyScope'](convertToParamMap({ savedPlace: 'home' }));
+    p.ionViewWillLeave();
+    finish();
+    await Promise.resolve();
+    expect(p['taskOpen']()).toBe(false);
+  });
+
+  it('ignores a deferred navigation action after leaving during modal dismissal', async () => {
+    const { page: p } = await setup();
+    p['openTrip']();
+    let finish!: (value: boolean) => void;
+    vi.spyOn(p['modal']()!, 'dismiss').mockReturnValueOnce(new Promise<boolean>(resolve => finish = resolve)).mockResolvedValue(true);
+    const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const place = { label: 'Parkmall', position: [123.9267, 10.3244] as [number, number] };
+    const pending = p['viewPlace'](place);
+    p.ionViewWillLeave();
+    finish(true);
+    await pending;
+    expect(nav).not.toHaveBeenCalled();
+    expect(p['taskOpen']()).toBe(false);
+  });
+
 });

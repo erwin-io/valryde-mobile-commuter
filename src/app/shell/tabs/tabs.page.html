@@ -1,6 +1,6 @@
 
     <ion-tabs>
-      <ion-tab-bar slot="bottom">
+      <ion-tab-bar slot="bottom" [style.display]="hideTabs() ? 'none' : null">
         <ion-tab-button tab="map">
           <ion-icon name="map-outline" aria-hidden="true" />
           <ion-label>Map</ion-label>

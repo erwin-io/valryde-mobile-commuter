@@ -9,7 +9,9 @@
     ion-list-header { padding-inline: 16px; }
     ion-searchbar { padding-inline: 0; }
     ion-button { min-height: 44px; margin: 8px 0; }
-    .field-search { margin: 16px 0; }
+    .location-selection { display: grid; gap: 8px; }
+    .location-selection ion-searchbar { --background: var(--valryde-surface); --box-shadow: none; --border-radius: 14px; }
+    .location-selection ion-list[inset] { margin: 4px 0; }
     .note { display: block; margin: 12px 0; line-height: 1.45; font-size: 13px; }
     .attribution { text-align: end; }
     .pending { display: flex; align-items: center; gap: 8px; padding: 16px 0; }

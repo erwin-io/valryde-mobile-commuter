@@ -491,18 +491,83 @@ describe('Account pages', () => {
       expect(session.signOut).toHaveBeenCalled();
     });
 
-    it('handles the name form submit in Angular (no native GET that would reload the app)', async () => {
+    it('presents a native name task, cancels without mutation, and clears its draft after dismissal', async () => {
       session.status.set('signed-in');
       session.user.set(testUser);
-      api['updateProfile'].mockReturnValue(of(testUser));
       const { fixture, page } = render(AccountPage);
+      const modal = fixture.nativeElement.querySelector('ion-modal.task-modal') as HTMLElement & {isOpen: boolean};
+      expect(modal.isOpen).toBe(false);
       page.editName('Rider');
-      await settle(fixture);
-      const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
-      const submit = new Event('submit', { cancelable: true });
-      form.dispatchEvent(submit);
-      expect(submit.defaultPrevented).toBe(true);
-      expect(api['updateProfile']).toHaveBeenCalledWith('Rider');
+      fixture.detectChanges();
+      expect(modal.isOpen).toBe(true);
+      page.name.setValue('Unsubmitted draft');
+      page.closeName();
+      fixture.detectChanges();
+      expect(modal.isOpen).toBe(false);
+      page.nameDismissed();
+      expect(page.name.value).toBe('');
+      expect(api['updateProfile']).not.toHaveBeenCalled();
+    });
+
+    it('keeps the name editor open during a pending save, and reports failures inside the task', async () => {
+      session.status.set('signed-in');
+      session.user.set(testUser);
+      const pending = new Subject<typeof testUser>();
+      api['updateProfile'].mockReturnValue(pending);
+      const { page } = render(AccountPage);
+      page.editName('Rider');
+      page.name.setValue('   ');
+      await page.saveName();
+      expect(api['updateProfile']).not.toHaveBeenCalled();
+      page.name.setValue('New Name');
+      const saving = page.saveName();
+      expect(page.busy()).toBe(true);
+      page.closeName();
+      expect(page.editingName()).toBe(true);
+      pending.error(apiError(503, 'SERVICE_UNAVAILABLE'));
+      await saving;
+      expect(page.busy()).toBe(false);
+      expect(page.editingName()).toBe(true);
+      expect(page.nameError()).toBeTruthy();
+      expect(page.message()).toBeNull();
+      expect(session.setUser).not.toHaveBeenCalled();
+    });
+
+    it('clears the retained profile editor when navigation leaves the account page', async () => {
+      session.status.set('signed-in');
+      session.user.set(testUser);
+      const pending = new Subject<typeof testUser>();
+      api['updateProfile'].mockReturnValue(pending);
+      const { page } = render(AccountPage);
+      page.editName('Rider');
+      page.name.setValue('New Name');
+      const saving = page.saveName();
+      page.ionViewWillLeave();
+      expect(page.editingName()).toBe(false);
+      page.ionViewWillEnter();
+      pending.error(apiError(503, 'SERVICE_UNAVAILABLE'));
+      await saving;
+      expect(page.nameError()).toBeNull();
+      expect(page.editingName()).toBe(false);
+      page.editName('Rider');
+      expect(page.editingName()).toBe(true);
+    });
+
+    it('ignores a stale profile response after the session changes', async () => {
+      session.status.set('signed-in');
+      session.user.set(testUser);
+      const pending = new Subject<typeof testUser>();
+      api['updateProfile'].mockReturnValue(pending);
+      const { page } = render(AccountPage);
+      page.editName('Rider');
+      page.name.setValue('New Name');
+      const saving = page.saveName();
+      session.sessionGeneration.mockReturnValue(1);
+      session.status.set('signed-out');
+      pending.next({ ...testUser, displayName: 'New Name' });
+      await saving;
+      expect(session.setUser).not.toHaveBeenCalled();
+      expect(page.message()).toBeNull();
     });
 
     it('lets the user retry when the session could not be restored', async () => {

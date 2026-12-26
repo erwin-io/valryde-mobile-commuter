@@ -1,12 +1,78 @@
 <section class="planner" aria-label="Direct jeepney trip planner">
-  @if (picking()) {
-    <app-place-picker
-      [initial]="pinInitial()"
-      (confirmed)="confirmPin($event)"
-      (cancelled)="cancelPicker()"
-    />
+  @if (picking() && field(); as active) {
+    <section class="location-selection" aria-label="Choose trip location">
+      <ion-searchbar mode="ios"
+        [value]="query()"
+        [placeholder]="active === 'origin' ? 'Search a starting place' : 'Search a destination'"
+        [attr.aria-label]="active === 'origin' ? 'Search a starting place' : 'Search a destination'"
+        inputmode="search" [debounce]="0" (ionInput)="updateQuery($event.detail.value)"
+        (keyup.enter)="searchPlaces()" showClearButton="always" />
+      @if (searching()) {
+        <div class="pending" role="status"><ion-spinner name="crescent" /> Searching places…</div>
+      }
+      @if (searchError(); as message) {
+        <ion-note class="note" color="danger" role="alert">{{ message }}</ion-note>
+      }
+      @if (searchFinished()) {
+        @if (places().length) {
+          <ion-list inset aria-label="Place results">
+            <ion-list-header><ion-label>Choose a place</ion-label></ion-list-header>
+            @for (place of places(); track place.id) {
+              <ion-item button detail (click)="selectPlace(place)">
+                <ion-icon slot="start" name="location-outline" color="medium" aria-hidden="true" />
+                <ion-label><h2>{{ place.name }}</h2><p>{{ place.label }}</p></ion-label>
+              </ion-item>
+            }
+          </ion-list>
+        } @else {
+          <app-state-panel icon="search-outline" title="No matching places"
+            body="Try a different name or choose a point on the map." />
+        }
+      }
+      <app-place-picker [initial]="pinInitial()" (confirmed)="confirmPin($event)" (cancelled)="cancelPicker()" />
+      @if (active === 'origin') {
+        <ion-button fill="outline" expand="block" (click)="useCurrentLocation()" [disabled]="locating()">
+          @if (locating()) { <ion-spinner slot="start" name="crescent" /> }
+          @else { <ion-icon slot="start" name="locate-outline" aria-hidden="true" /> }
+          {{ locating() ? 'Getting your location' : 'Use my current location' }}
+        </ion-button>
+        @if (locationError(); as message) { <ion-note class="note" color="warning" role="status">{{ message }}</ion-note> }
+      }
+      @if (session.status() === 'restoring') {
+        <ion-note class="note">Restoring your account. Map pin planning is still available.</ion-note>
+      } @else if (session.status() !== 'signed-in') {
+        <ion-note class="note">Sign in to search places. You can plan with map pins without an account.</ion-note>
+        <ion-button fill="outline" expand="block" (click)="signIn()">Sign in for address search</ion-button>
+      }
+      @if (saved.saved().length) {
+        <ion-list inset aria-label="Saved places">
+          <ion-list-header><ion-label>Saved places</ion-label></ion-list-header>
+          @for (entry of saved.saved(); track entry.id) {
+            <ion-item button detail (click)="useSaved(entry.place)">
+              <ion-label>
+                @if (entry.kind !== 'place') { <h2>{{ entry.kind === 'home' ? 'Home' : 'Work' }}</h2> }
+                <p>{{ entry.place.label }}</p>
+              </ion-label>
+            </ion-item>
+          }
+        </ion-list>
+      }
+      @if (recentPlaces().length) {
+        <ion-list inset aria-label="Recent places">
+          <ion-list-header><ion-label>Recent places</ion-label></ion-list-header>
+          @for (place of recentPlaces(); track $index) {
+            <ion-item button detail (click)="useSaved(place)">
+              <ion-icon slot="start" name="location-outline" color="medium" aria-hidden="true" />
+              <ion-label><h2>{{ place.name || place.label }}</h2>
+                @if (place.name && place.name !== place.label) { <p>{{ place.label }}</p> }
+              </ion-label>
+            </ion-item>
+          }
+        </ion-list>
+      }
+      @if (placeAttribution(); as source) { <ion-note class="note attribution">{{ source }}</ion-note> }
+    </section>
   } @else {
-    <ion-button fill="clear" (click)="browse.emit()">Back to Explore</ion-button>
     <header class="intro">
       <h1>Where are you going?</h1>
       <p>Find a jeepney passing near your start and destination. Direct rides only.</p>
@@ -40,111 +106,11 @@
     <ion-button fill="clear" (click)="swap()" [disabled]="!origin() && !destination()"
       >Swap From / To</ion-button
     >
-    @if (field(); as active) {
-      <div class="field-search">
-        @if (active === 'origin') {
-          <ion-button
-            fill="outline"
-            expand="block"
-            (click)="useCurrentLocation()"
-            [disabled]="locating()"
-          >
-            @if (locating()) {
-              <ion-spinner slot="start" name="crescent" />
-            } @else {
-              <ion-icon slot="start" name="locate-outline" aria-hidden="true" />
-            }
-            {{ locating() ? 'Getting your location' : 'Use my current location' }}
-          </ion-button>
-          @if (locationError(); as message) {
-            <ion-note class="note" color="warning" role="status">{{ message }}</ion-note>
-          }
-        }
-        <ion-button fill="outline" expand="block" (click)="openPicker()">Choose on map</ion-button>
-        @if (saved.saved().length) {
-          <ion-list inset aria-label="Saved places">
-            <ion-list-header><ion-label>Saved places</ion-label></ion-list-header>
-            @for (entry of saved.saved(); track entry.id) {
-              <ion-item button detail (click)="useSaved(entry.place)"
-                ><ion-label>
-                  @if (entry.kind !== 'place') {
-                    <h2>{{ entry.kind === 'home' ? 'Home' : 'Work' }}</h2>
-                  }
-                  <p>{{ entry.place.label }}</p>
-                </ion-label></ion-item
-              >
-            }
-          </ion-list>
-        }
-        @if (session.status() === 'restoring') {
-          <ion-note class="note"
-            >Restoring your account. Map pin planning is still available.</ion-note
-          >
-        } @else {
-          <ion-searchbar
-            [value]="query()"
-            [placeholder]="active === 'origin' ? 'Search a starting place' : 'Search a destination'"
-            [attr.aria-label]="
-              active === 'origin' ? 'Search a starting place' : 'Search a destination'
-            "
-            inputmode="search"
-            [debounce]="0"
-            (ionInput)="updateQuery($event.detail.value)"
-            (keyup.enter)="searchPlaces()"
-            showClearButton="always"
-          />
-          @if (session.status() !== 'signed-in') {
-            <ion-note class="note"
-              >Sign in to search places. You can plan with map pins without an account.</ion-note
-            >
-            <ion-button fill="outline" expand="block" (click)="signIn()"
-              >Sign in for address search</ion-button
-            >
-            <ion-button fill="clear" expand="block" (click)="browse.emit()"
-              >Browse routes instead</ion-button
-            >
-          }
-        }
-        @if (searching()) {
-          <div class="pending" role="status"><ion-spinner name="crescent" /> Searching places…</div>
-        }
-        @if (searchError(); as message) {
-          <ion-note class="note" color="danger" role="alert">{{ message }}</ion-note>
-          <ion-button fill="clear" expand="block" (click)="browse.emit()"
-            >Browse routes instead</ion-button
-          >
-        }
-        @if (searchFinished()) {
-          @if (places().length) {
-            <ion-list inset aria-label="Place results">
-              <ion-list-header><ion-label>Choose a place</ion-label></ion-list-header>
-              @for (place of places(); track place.id) {
-                <ion-item button detail (click)="selectPlace(place)">
-                  <ion-icon
-                    slot="start"
-                    name="location-outline"
-                    color="medium"
-                    aria-hidden="true"
-                  />
-                  <ion-label
-                    ><h2>{{ place.name }}</h2>
-                    <p>{{ place.label }}</p></ion-label
-                  >
-                </ion-item>
-              }
-            </ion-list>
-          } @else {
-            <app-state-panel
-              icon="search-outline"
-              title="No matching places"
-              body="Try a different name or choose a point on the map."
-            />
-          }
-        }
-      </div>
-    }
     @if (attribution(); as source) {
       <ion-note class="note attribution">{{ source }}</ion-note>
+    }
+    @if (session.status() !== 'signed-in') {
+      <ion-button fill="clear" expand="block" (click)="browse.emit()">Browse routes instead</ion-button>
     }
     <div class="discover-action">
       <ion-note class="note"
