@@ -30,7 +30,7 @@ export function vehicleStatus(vehicle: MapVehicle): string {
   switch (vehicle.tier) {
     case 'live': return 'Live GPS';
     case 'estimated': return 'Estimated · less frequent';
-    case 'snapshot': return 'Recent GPS · refresh mode';
+    case 'snapshot': return 'Recent GPS · auto-refresh';
   }
 }
 

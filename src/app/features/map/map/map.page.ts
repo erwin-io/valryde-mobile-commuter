@@ -111,7 +111,7 @@ export class MapPage {
   private readonly mapControls = viewChild('mapControls', { read: ElementRef<HTMLElement> });
   private readonly mapSearch = viewChild('mapSearch', { read: ElementRef<HTMLElement> });
   protected readonly listLimit = signal(25);
-  private readonly fallbackMode = computed(() => this.shareNearby() && ['connecting', 'unavailable'].includes(this.adaptive().status));
+  private readonly fallbackMode = computed(() => ['connecting', 'unavailable'].includes(this.adaptive().status));
   protected readonly routeCode = computed(() => {
     const state = this.selection.state();
     return state?.status === 'ready' ? state.route.routeCode : '';
@@ -120,28 +120,31 @@ export class MapPage {
   readonly mapVehicles = computed(() => {
     const id = this.selection.direction()?.id;
     if (!this.active() || !this.foreground() || !this.signedIn() || !this.currentRoute() || !id) return [];
-    if (this.shareNearby()) {
-      const view = this.adaptive();
-      if (view.status === 'available') return sortVisibleVehicles(view.vehicles.filter(row => row.directionId === id));
-      if (view.status === 'scope-lost' || !this.userLocation()) return [];
+    const view = this.adaptive();
+    if (view.status === 'available') {
+      // The mode change and stream teardown are asynchronous; never display a
+      // previous geographic scope after switching the consent control.
+      return sortVisibleVehicles(view.vehicles.filter(row => row.directionId === id &&
+        (this.shareNearby() === (row.distanceMeters !== undefined))));
     }
-    const view = this.tracking();
-    return view?.status === 'available' ? sortVisibleVehicles(mapSnapshot(view.vehicles.filter(row => row.directionId === id), this.shareNearby() ? this.userLocation() : null)) : [];
+    if (view.status === 'scope-lost' || (this.shareNearby() && !this.userLocation())) return [];
+    const fallback = this.tracking();
+    return fallback?.status === 'available' ? sortVisibleVehicles(mapSnapshot(fallback.vehicles.filter(row => row.directionId === id), this.shareNearby() ? this.userLocation() : null)) : [];
   });
   protected readonly selectedVehicle = computed(() => this.mapVehicles().find(row => row.jeepneyId === this.selectedVehicleId()) ?? null);
-  protected readonly viewAvailable = computed(() => this.shareNearby() && this.adaptive().status === 'available' ||
-    (!this.shareNearby() || this.fallbackMode()) && this.tracking()?.status === 'available');
+  protected readonly viewAvailable = computed(() => this.adaptive().status === 'available' ||
+    this.fallbackMode() && this.tracking()?.status === 'available');
   protected readonly trackingMessage = computed(() => {
-    if (this.shareNearby() && this.adaptive().status === 'scope-lost' || this.tracking()?.status === 'scope-lost')
+    if (this.adaptive().status === 'scope-lost' || this.tracking()?.status === 'scope-lost')
       return 'Tracking access changed. Sign in again or choose another route.';
     const count = this.mapVehicles().length;
-    const live = this.shareNearby() && this.adaptive().status === 'available';
+    const live = this.adaptive().status === 'available';
     if (this.viewAvailable()) {
       if (!count) return this.shareNearby() ? 'No current jeepneys within range.' : 'No current jeepneys on this direction.';
       return live ? 'Map updates live. Tap a jeepney or choose one below.' :
-        (this.shareNearby() ? 'Live connection interrupted; showing recent nearby GPS via refresh.' : (this.config.trackingPreviewWsEndpoint ? 'Showing recent GPS reports. Enable nearby mode for live updates.' : 'Showing recent GPS reports for this direction.'));
+        (this.shareNearby() ? 'Live connection interrupted; automatically refreshing recent nearby GPS.' : (this.config.trackingPreviewWsEndpoint ? 'Live connection interrupted; automatically refreshing recent GPS.' : 'Automatically refreshing recent GPS for this direction.'));
     }
-    if (!this.tracking() && (!this.shareNearby() || this.adaptive().status === 'connecting')) return 'Finding current jeepneys…';
+    if (!this.tracking() && this.adaptive().status === 'connecting') return 'Finding current jeepneys…';
     return 'Vehicle positions are unavailable right now. Route details still work.';
   });
   protected readonly vehicleStatus = vehicleStatus;
@@ -177,17 +180,13 @@ export class MapPage {
     effect(onCleanup => {
       const id = this.selection.direction()?.id;
       const user = session?.user();
-      const nearby = this.shareNearby();
       const fallback = this.fallbackMode();
       this.tracking.set(null);
-      if (!http || !this.active() || !this.foreground() || !this.currentRoute() || (nearby && !fallback) || !id || !this.signedIn() || !user?.roles.includes('COMMUTER')) return;
+      if (!http || !this.active() || !this.foreground() || !this.currentRoute() || !fallback || !id || !this.signedIn() || !user?.roles.includes('COMMUTER')) return;
       const path = `${this.config.apiBaseUrl}/tracking/route-directions/${encodeURIComponent(id)}/vehicles`;
       const subscription = scopedTracking(() => http.get<unknown>(path, {
         context: new HttpContext().set(REQUIRES_AUTH, true),
-      }), 'route-direction', id, !nearby && this.config.trackingPreviewWsEndpoint && session ? {
-        endpoint: this.config.trackingPreviewWsEndpoint, trustedPreviewOrigin: this.config.trackingPreviewWsTrustedOrigin, apiBase: this.config.apiBaseUrl,
-        pageUrl: window.location.href, token: () => session.validAccessToken(),
-      } : undefined).subscribe(result => this.tracking.set(result));
+      }), 'route-direction', id).subscribe(result => this.tracking.set(result));
       onCleanup(() => subscription.unsubscribe());
     });
     effect(() => {
@@ -199,12 +198,13 @@ export class MapPage {
       const id = this.selection.direction()?.id;
       const user = session?.user();
       this.adaptive.set({ status: 'connecting', vehicles: [] });
-      if (!this.shareNearby() || !this.foreground() || !this.active() || !this.currentRoute() || !id || !session ||
+      const nearby = this.shareNearby();
+      if (!this.foreground() || !this.active() || !this.currentRoute() || !id || !session ||
           !this.signedIn() || !user?.roles.includes('COMMUTER') || !this.config.trackingPreviewWsEndpoint) return;
       const subscription = adaptiveTrackingView({
         endpoint: this.config.trackingPreviewWsEndpoint, trustedPreviewOrigin: this.config.trackingPreviewWsTrustedOrigin,
         apiBase: this.config.apiBaseUrl, pageUrl: window.location.href, token: () => session.validAccessToken(),
-      }, id, this.centers).subscribe(view => this.adaptive.set(view));
+      }, id, nearby ? this.centers : undefined).subscribe(view => this.adaptive.set(view));
       onCleanup(() => subscription.unsubscribe());
     });
     // New direction/account/hide never carries a selected jeepney or consent to a different account.

@@ -16,10 +16,10 @@ import { IonSpinner } from '@ionic/angular/ion-spinner';
 import type { MapVehicle } from '../../tracking/vehicle-map';
 import { VehicleMotion } from '../../tracking/vehicle-motion';
 import type { FeatureCollection } from 'geojson';
-import { AttributionControl, GeoJSONSource, Map as MapLibreMap, MapOptions, setWorkerUrl } from 'maplibre-gl';
+import { AttributionControl, GeoJSONSource, Map as MapLibreMap, MapOptions, setWorkerUrl, type SymbolLayerSpecification } from 'maplibre-gl';
 import { StatePanelComponent } from '../../../shared/state-panel/state-panel.component';
 import { LngLat } from '../location.service';
-import { directionSymbol, jeepneySymbol } from './map-symbols';
+import { directionSymbol, jeepneySymbol, jeepneyDetailSymbol } from './map-symbols';
 
 export type MapState = 'initializing' | 'ready' | 'style-error';
 
@@ -62,6 +62,7 @@ export const MAP_FACTORY = new InjectionToken<(options: MapOptions) => MapLike>(
 
 const USER_LOCATION_SOURCE = 'valryde-user-location';
 const VEHICLE_SOURCE = 'valryde-adaptive-vehicles';
+const VEHICLE_DETAILS_LAYER = 'valryde-jeepney-details';
 const VEHICLE_LABEL_LAYER = 'valryde-vehicle-label';
 const ROUTE_SOURCE = 'valryde-route';
 const ROUTE_CASING_LAYER = 'valryde-route-casing';
@@ -107,6 +108,7 @@ export class TransitMapComponent {
   private readonly zone = inject(NgZone);
   private readonly motion = new VehicleMotion();
   private animationFrame?: number;
+  private lastVehicleRender = -Infinity;
   private map?: MapLike;
   private fittedRouteKey?: string;
   private fittedPlace?: MapPlace;
@@ -136,6 +138,7 @@ export class TransitMapComponent {
       const active = this.active();
       const routeCode = this.routeCode();
       const selected = this.selectedVehicleId();
+      const line = this.routeLine();
       if (this.state() !== 'ready') return;
       this.cancelVehicleAnimation();
       const now = performance.now();
@@ -145,8 +148,8 @@ export class TransitMapComponent {
         this.map?.getSource<GeoJSONSource>(VEHICLE_SOURCE)?.setData(emptyCollection());
         return;
       }
-      this.motion.update(vehicles, now, !reduceMotion);
-      this.zone.runOutsideAngular(() => this.renderVehicles(routeCode, selected, now));
+      this.motion.update(vehicles, now, !reduceMotion, line?.coordinates);
+      this.zone.runOutsideAngular(() => this.renderVehicles(routeCode, selected, now, true));
     });
 
     effect(() => {
@@ -253,24 +256,36 @@ export class TransitMapComponent {
         paint: { 'text-color': '#17211D' },
       });
       map.addImage('valryde-jeepney', jeepneySymbol(), { sdf: true });
+      map.addImage('valryde-jeepney-details', jeepneyDetailSymbol(), { sdf: false });
       map.addSource(VEHICLE_SOURCE, { type: 'geojson', data: emptyCollection() });
+      // One shared footprint aligns both sprites exactly, including camera pitch,
+      // map bearing and the shortest-angle GPS heading animation.
+      const vehicleLayout: SymbolLayerSpecification['layout'] = {
+        'icon-size': ['case', ['get', 'selected'], 0.90, 0.72],
+        'icon-rotate': ['get', 'heading'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map',
+        'icon-keep-upright': false, 'icon-allow-overlap': true, 'icon-ignore-placement': true,
+        'symbol-sort-key': ['case', ['get', 'selected'], 1, 0],
+      };
+      const vehicleOpacity: NonNullable<SymbolLayerSpecification['paint']>['icon-opacity'] =
+        ['match', ['get', 'tier'], 'estimated', 0.65, 'snapshot', 0.85, 1];
       map.addLayer({
         id: VEHICLE_SOURCE, source: VEHICLE_SOURCE, type: 'symbol',
-        layout: {
-          'icon-image': 'valryde-jeepney', 'icon-size': ['case', ['get', 'selected'], 1.05, 0.78],
-          'icon-rotate': ['get', 'heading'], 'icon-rotation-alignment': 'map',
-          'icon-allow-overlap': true, 'icon-ignore-placement': true,
-        },
+        layout: { ...vehicleLayout, 'icon-image': 'valryde-jeepney' },
         paint: {
           'icon-color': ['get', 'color'],
-          'icon-opacity': ['match', ['get', 'tier'], 'estimated', 0.65, 'snapshot', 0.85, 1],
-          'icon-halo-color': ['case', ['get', 'selected'], '#17211D', ['match', ['get', 'tier'], 'estimated', '#5E6B65', 'snapshot', '#175CD3', '#FFFFFF']],
-          'icon-halo-width': ['case', ['get', 'selected'], 2.5, 1.6],
+          'icon-opacity': vehicleOpacity,
+          'icon-halo-color': ['case', ['get', 'selected'], '#FFFFFF', ['match', ['get', 'tier'], 'estimated', '#B8C7D2', 'snapshot', '#7BB2FF', '#FFFFFF']],
+          'icon-halo-width': ['case', ['get', 'selected'], 3, 1.8],
         },
       });
       map.addLayer({
+        id: VEHICLE_DETAILS_LAYER, source: VEHICLE_SOURCE, type: 'symbol',
+        layout: { ...vehicleLayout, 'icon-image': 'valryde-jeepney-details' },
+        paint: { 'icon-opacity': vehicleOpacity },
+      });
+      map.addLayer({
         id: VEHICLE_LABEL_LAYER, source: VEHICLE_SOURCE, type: 'symbol',
-        layout: { 'text-field': ['get', 'label'], 'text-size': 11, 'text-offset': [0, 1.9],
+        layout: { 'text-field': ['get', 'label'], 'text-size': 12, 'text-offset': ['case', ['get', 'selected'], ['literal',[0, 2.65]], ['literal',[0, 2.2]]],
           'text-anchor': 'top', 'text-font': ['Noto Sans Regular'], 'text-allow-overlap': false },
         paint: { 'text-color': '#17211D', 'text-halo-color': '#FFFFFF', 'text-halo-width': 1.5 },
       });
@@ -295,7 +310,7 @@ export class TransitMapComponent {
     // Feature selection uses the same authorized renderer source; an accessible list mirrors these markers.
     map.on('click', event => {
       if (this.map !== map || !this.active() || this.state() !== 'ready') return;
-      const feature = map.queryRenderedFeatures(event.point, { layers: [VEHICLE_SOURCE, VEHICLE_LABEL_LAYER] })[0];
+      const feature = map.queryRenderedFeatures(event.point, { layers: [VEHICLE_SOURCE, VEHICLE_DETAILS_LAYER, VEHICLE_LABEL_LAYER] })[0];
       const id: unknown = feature?.properties?.['jeepneyId'];
       if (typeof id === 'string' && this.vehicles().some(row => row.jeepneyId === id)) this.vehicleSelected.emit(id);
     });
@@ -393,18 +408,23 @@ export class TransitMapComponent {
     this.map.fitBounds(lineBounds(line.coordinates), { padding, maxZoom: 16, duration: 0 });
   }
 
-  private renderVehicles(routeCode: string, selected: string | null, now: number): void {
+  private renderVehicles(routeCode: string, selected: string | null, now: number, force = false): void {
     const sample = this.motion.sample(now);
-    this.map?.getSource<GeoJSONSource>(VEHICLE_SOURCE)?.setData({
-      type: 'FeatureCollection', features: sample.vehicles.map(({ row, position }) => ({
+    // Bound GeoJSON transfers to ~30 fps while moving. The final exact measured
+    // endpoint and fresh input/state changes are always rendered.
+    if (force || !sample.moving || now - this.lastVehicleRender >= 32) {
+      this.lastVehicleRender = now;
+      this.map?.getSource<GeoJSONSource>(VEHICLE_SOURCE)?.setData({
+      type: 'FeatureCollection', features: sample.vehicles.map(({ row, position, heading }) => ({
         type: 'Feature',
         properties: {
           jeepneyId: row.jeepneyId, tier: row.tier, color: row.colorHex ?? '#5E6B65',
-          selected: row.jeepneyId === selected, label: routeCode, heading: row.position.heading,
+          selected: row.jeepneyId === selected, label: routeCode, heading,
         },
         geometry: { type: 'Point', coordinates: position },
       })),
-    });
+      });
+    }
     if (sample.moving && this.active()) {
       this.animationFrame = window.requestAnimationFrame(next => this.renderVehicles(routeCode, selected, next));
     } else this.animationFrame = undefined;

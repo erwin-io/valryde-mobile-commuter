@@ -98,8 +98,17 @@ describe('TransitMapComponent', () => {
     expect(fixture.componentInstance.state()).toBe('ready');
     const layerIds = maps[0].addLayer.mock.calls.map(([layer]) => layer.id);
     // The user-location dot is added last so it draws above the route line.
-    expect(layerIds).toEqual(['valryde-route-casing', 'valryde-route-line', 'valryde-route-arrows', 'valryde-route-endpoints', 'valryde-route-endpoints-label', 'valryde-adaptive-vehicles', 'valryde-vehicle-label', 'valryde-selected-place', 'valryde-selected-place-label', 'valryde-user-location']);
-    expect(maps[0].addImage).toHaveBeenCalledWith('valryde-jeepney', expect.objectContaining({width: 48, height: 48}), { sdf: true });
+    expect(layerIds).toEqual(['valryde-route-casing', 'valryde-route-line', 'valryde-route-arrows', 'valryde-route-endpoints', 'valryde-route-endpoints-label', 'valryde-adaptive-vehicles', 'valryde-jeepney-details', 'valryde-vehicle-label', 'valryde-selected-place', 'valryde-selected-place-label', 'valryde-user-location']);
+    expect(maps[0].addImage).toHaveBeenCalledWith('valryde-jeepney', expect.objectContaining({width: 64, height: 64}), { sdf: true });
+    expect(maps[0].addImage).toHaveBeenCalledWith('valryde-jeepney-details', expect.objectContaining({width: 64, height: 64}), { sdf: false });
+    const body = maps[0].addLayer.mock.calls.find(([layer]) => layer.id === 'valryde-adaptive-vehicles')![0];
+    const details = maps[0].addLayer.mock.calls.find(([layer]) => layer.id === 'valryde-jeepney-details')![0];
+    expect(body.layout).toEqual({...details.layout, 'icon-image':'valryde-jeepney'});
+    expect(body.paint['icon-color']).toEqual(['get','color']);
+    expect(details.paint).not.toHaveProperty('icon-color');
+    expect(details.paint['icon-opacity']).toEqual(body.paint['icon-opacity']);
+    expect(body.layout['icon-rotate']).toEqual(['get','heading']);
+    expect(body.layout['icon-pitch-alignment']).toBe('map');
     expect(maps[0].addImage).toHaveBeenCalledWith('valryde-direction-arrow', expect.objectContaining({width: 48, height: 48}), { sdf: true });
     expect(fixture.nativeElement.textContent).not.toContain('Loading map');
   });

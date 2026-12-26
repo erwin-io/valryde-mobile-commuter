@@ -144,3 +144,53 @@ describe('adaptive availability and reconnect', () => {
     } finally { sub.unsubscribe(); vi.useRealTimers(); }
   });
 });
+
+describe('route-only measured tracking without location consent',()=>{
+  it('strictly decodes route-only measured data; rejects nearby metadata and foreign direction',()=>{
+    const {distanceMeters: _distance,...routeRow}=row;
+    void _distance;
+    expect(decodeAdaptive({...frame,vehicles:[routeRow]},id,false).vehicles).toEqual([routeRow]);
+    expect(()=>decodeAdaptive(frame,id,false)).toThrow();
+    expect(()=>decodeAdaptive({...frame,vehicles:[{...routeRow,tier:'estimated'}]},id,false)).toThrow();
+    expect(()=>decodeAdaptive({...frame,vehicles:[routeRow]},jeepneyId,false)).toThrow();
+  });
+  it('negotiates a native-style route socket, accepts successive deltas and never sends a center',async()=>{
+    vi.useFakeTimers();
+    class Socket extends EventTarget {
+      send=vi.fn();close=vi.fn();
+      message(value:unknown){this.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(value)}));}
+    }
+    const socket=new Socket(), views:AdaptiveTrackingView[]=[];
+    const token=vi.fn(()=> 'fixture-transit-route-token');
+    const sub=adaptiveTrackingView({endpoint:'wss://gateway.example/api/ws',trustedPreviewOrigin:'wss://gateway.example',
+      apiBase:'https://api.example/api',pageUrl:'https://localhost/tabs/map',token,connect:()=>socket as unknown as WebSocket},id).subscribe(v=>views.push(v));
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      socket.dispatchEvent(new Event('open'));
+      expect(JSON.parse(String(socket.send.mock.calls[0]?.[0]))).toEqual({type:'authenticate',token:'fixture-transit-route-token',scope:{kind:'route-direction',id},capabilities:['tracking-delta-v1']});
+      socket.message({type:'ready',schemaVersion:1,mode:'push'});
+      const {distanceMeters: _distance,...routeRow}=row; void _distance;
+      socket.message({...frame,vehicles:[routeRow],delivery:'delta-v1',sequence:0,centerVersion:0});
+      expect(views.at(-1)?.vehicles).toEqual([routeRow]);
+      const moved={...routeRow,position:{...routeRow.position,longitude:123.931}};
+      socket.message({type:'tracking-delta',schemaVersion:1,scope:frame.scope,availability:'AVAILABLE',snapshotAt:now,
+        sequence:1,centerVersion:0,positions:[moved],removedVehicleIds:[]});
+      expect(views.at(-1)?.vehicles).toEqual([moved]);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(socket.send).toHaveBeenCalledOnce();
+      socket.message({type:'tracking-delta',schemaVersion:1,scope:frame.scope,availability:'AVAILABLE',snapshotAt:now,
+        sequence:2,centerVersion:0,positions:[],removedVehicleIds:[jeepneyId]});
+      expect(views.at(-1)?.vehicles).toEqual([]);
+    } finally {sub.unsubscribe();vi.useRealTimers();}
+    expect(socket.close).toHaveBeenCalledOnce();
+  });
+});
+
+it('never requests a credential for absent, insecure, malformed or credential-bearing route socket URLs',()=>{
+  const token=vi.fn(),connect=vi.fn();
+  for (const endpoint of [undefined,'ws://gateway.example/api/ws','wss://evil.example/api/ws','wss://app.example/api/ws?token=x','wss://user:pass@app.example/api/ws']) {
+    const sub=adaptiveTrackingView({endpoint,apiBase:'https://app.example/api',pageUrl:'https://localhost',token,connect},id).subscribe();
+    expect(sub.closed).toBe(true);
+  }
+  expect(token).not.toHaveBeenCalled();expect(connect).not.toHaveBeenCalled();
+});
