@@ -1,5 +1,7 @@
 import { ReplaySubject, Subscription } from 'rxjs';
 import { adaptiveTrackingView, type AdaptiveTrackingView, type Center } from '../../../core/adaptive-tracking';
+import { Capacitor } from '@capacitor/core';
+import { NativeRootBack } from '../../../core/native-root-back';
 import { HttpClient, HttpContext } from '@angular/common/http';
 import { REQUIRES_AUTH } from '../../../core/auth/auth-api.service';
 import { SessionService } from '../../../core/auth/session.service';
@@ -157,6 +159,9 @@ export class MapPage {
   protected readonly tracking = signal<TrackingView | null>(null);
 
   constructor() {
+    if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
+      inject(DestroyRef).onDestroy(inject(NativeRootBack).registerMapContext(() => this.handleNativeBack()));
+    }
     if (document.hidden) this.selection.deactivate();
     const zone = inject(NgZone);
     effect(onCleanup => {
@@ -383,6 +388,16 @@ export class MapPage {
       queryParamsHandling: 'merge',
       replaceUrl: true,
     });
+  }
+
+  /** The map's persistent sheet is a main-page UI, not a dismissible overlay.
+   * Clear its nested vehicle, route or place context before opening the app exit sheet. */
+  handleNativeBack(): boolean {
+    if (!this.active()) return false;
+    if (this.selectedVehicleId()) { this.selectVehicle(null); return true; }
+    if (this.selection.state()) { this.closeRoute(); return true; }
+    if (this.selectedPlace()) { this.clearPlace(); return true; }
+    return false;
   }
 
   closeRoute(): void {

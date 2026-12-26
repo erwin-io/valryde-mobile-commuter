@@ -40,3 +40,15 @@ test('dev proxy defaults to hosted HTTPS, optionally targets local API explicitl
     else process.env.VALRYDE_API_URL = original;
   }
 });
+
+test('native Android system-bar contrast follows the explicitly light Commuter UI', () => {
+  const read = path => fs.readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+  assert.match(read('src/index.html'), /<meta name="color-scheme" content="light">/);
+  assert.match(read('capacitor.config.ts'), /SystemBars:\s*\{\s*style:\s*'LIGHT'/);
+  const theme = read('android/app/src/main/res/values/styles.xml');
+  assert.match(theme, /AppTheme.NoActionBar" parent="Theme.AppCompat.Light.NoActionBar"/);
+  assert.match(theme, /android:windowLightStatusBar">true</);
+  assert.match(theme, /android:windowLightNavigationBar">true</);
+  assert.match(read('android/app/src/main/res/values/system_bar_colors.xml'), /#0F172A/);
+  assert.match(read('android/app/src/main/res/values-v26/system_bar_colors.xml'), /#FFFFFF/);
+});

@@ -9,6 +9,9 @@ const config: CapacitorConfig = {
   // Disable their logging in every build, including debug APKs.
   loggingBehavior: 'none',
   plugins: {
+    // Capacitor 8 SystemBars: LIGHT means dark glyphs on a light surface.
+    // VALRYDE uses a light app theme independent of the device theme.
+    SystemBars: { style: 'LIGHT' },
     SocialLogin: {
       providers: { google: true, facebook: false, apple: false, twitter: false },
       logLevel: 0,

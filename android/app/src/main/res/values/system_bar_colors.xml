@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- API 24–25 cannot draw dark navigation icons, so keep white icons legible. -->
+    <color name="valryde_system_navigation">#0F172A</color>
+</resources>

@@ -363,6 +363,29 @@ describe('MapPage recenter', () => {
   });
 
   describe('route sheet across tabs', () => {
+    it('clears nested native-Back map context before treating the persistent sheet as a root', async () => {
+      const { page } = await setup({ granted: false, result: { kind: 'denied' } });
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      const context = page as unknown as {
+        selection: { state: { set(v: unknown): void } };
+        selectedPlace: { set(v: unknown): void; (): unknown };
+      };
+      context.selection.state.set({ status: 'loading' });
+      page.selectedVehicleId.set('selected');
+      expect(page.handleNativeBack()).toBe(true);
+      expect(page.selectedVehicleId()).toBeNull();
+      expect(navigate).not.toHaveBeenCalled();
+      expect(page.handleNativeBack()).toBe(true);
+      expect(navigate).toHaveBeenCalledWith([], { queryParams: { route: null, direction: null }, replaceUrl: true });
+      context.selection.state.set(null);
+      context.selectedPlace.set({ position: [123.92, 10.32], label: 'Fixture place' });
+      expect(page.handleNativeBack()).toBe(true);
+      expect(context.selectedPlace()).toBeNull();
+      expect(page.handleNativeBack()).toBe(false);
+      page.ionViewWillLeave();
+      expect(page.handleNativeBack()).toBe(false);
+    });
+
     it('hides the sheet while another tab is shown and keeps the selection for when the user returns', async () => {
       const { fixture, page } = await setup({ granted: false, result: { kind: 'denied' } });
       const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
