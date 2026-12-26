@@ -5,6 +5,8 @@ export interface SelectedPlace {
   label: string;
   position: LngLat;
   name?: string;
+  /** In-memory only; prevents GPS-derived selections being added to recent history. */
+  currentLocation?: boolean;
   attribution?: string;
   viewport?: [number, number, number, number];
 }
@@ -22,8 +24,8 @@ export function selectedPlace(place: Place, attribution?: string): SelectedPlace
   return { name: place.name, label: place.label, position: [place.lng, place.lat], attribution, viewport: validViewport(place.viewport?.bounds) ? place.viewport?.bounds : undefined };
 }
 
-export function pinPlace(position: LngLat): SelectedPlace {
-  return { label: `Map pin · ${position[1].toFixed(5)}, ${position[0].toFixed(5)}`, position };
+export function pinPlace(position: LngLat, label = 'Selected location'): SelectedPlace {
+  return { label, position };
 }
 
 export function validViewport(bounds: [number, number, number, number] | undefined): boolean {

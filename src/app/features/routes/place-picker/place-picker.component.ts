@@ -1,6 +1,5 @@
 import { Component, DestroyRef, ElementRef, afterNextRender, computed, inject, input, output, signal, viewChild } from '@angular/core';
 import { IonButton } from '@ionic/angular/ion-button';
-import { IonInput } from '@ionic/angular/ion-input';
 import { IonNote } from '@ionic/angular/ion-note';
 import { IonIcon } from '@ionic/angular/ion-icon';
 import { IonFab } from '@ionic/angular/ion-fab';
@@ -12,11 +11,12 @@ import { AttributionControl, Map as MapLibreMap, setWorkerUrl } from 'maplibre-g
 import { APP_CONFIG } from '../../../core/app-config';
 import { LngLat, LocationService } from '../../map/location.service';
 import { SelectedPlace, isPhilippinePosition, pinPlace, validViewport } from '../place-selection';
+import { nearestRoadPin, RoadPin } from './road-pin';
 
 /** A temporary pick-only map. It never loads a vehicle feed or updates the main map. */
 @Component({
   selector: 'app-place-picker',
-  imports: [IonButton, IonInput, IonNote, IonIcon, IonFab, IonFabButton, IonSpinner],
+  imports: [IonButton, IonNote, IonIcon, IonFab, IonFabButton, IonSpinner],
   templateUrl: './place-picker.component.html',
   styleUrl: './place-picker.component.scss',
 })
@@ -30,31 +30,31 @@ export class PlacePickerComponent {
   private readonly container = viewChild.required<ElementRef<HTMLElement>>('container');
   private map?: MapLibreMap;
   private resizeObserver?: ResizeObserver;
-  readonly latitude = signal('');
-  readonly longitude = signal('');
+  private adjusting = false;
+  private pendingSnap = true;
   readonly hasMap = signal(false);
   readonly mapError = signal(false);
-  readonly manualCoordinates = signal(false);
   readonly locating = signal(false);
   private readonly moving = signal(false);
   readonly locationError = signal('');
-  private readonly locationCandidate = signal<LngLat | null>(null);
   private readonly gpsPreview = signal(false);
   private readonly previewPoint = signal<SelectedPlace | null>(null);
-  private readonly manualEdited = signal(false);
-  readonly position = computed<LngLat | null>(() => {
-    const lat = this.latitude().trim(), lng = this.longitude().trim();
-    if (!lat || !lng) return null;
-    const point: LngLat = [Number(lng), Number(lat)];
-    return isPhilippinePosition(point) ? point : null;
+  private readonly road = signal<RoadPin | null>(null);
+  private readonly checking = signal(true);
+  readonly position = computed(() => this.road()?.position ?? null);
+  readonly pinLabel = computed(() => {
+    const road = this.road();
+    if (!road) return this.checking() ? 'Finding a nearby road…' : 'Choose a road or path';
+    if (this.gpsPreview()) return road.label + ' · Near your current location';
+    const preview = this.previewPoint();
+    return preview && !preview.label.startsWith('Map pin ·') && preview.label !== 'Selected location' ? preview.label : road.label;
   });
-
-  readonly pinLabel = computed(() => this.matches(this.locationCandidate()) ? 'Your current location' :
-    this.gpsPreview() ? 'Near your current location' :
-    this.matches(this.previewPoint()?.position) ? this.previewPoint()!.label :
-    this.matches(this.initial()?.position) ? this.initial()!.label : 'Selected map pin');
-  readonly canConfirm = computed(() => !this.locating() && !this.moving() && !!this.position() &&
-    (this.hasMap() || this.manualEdited() || this.gpsPreview() || this.matches(this.initial()?.position) || this.matches(this.locationCandidate()) || this.matches(this.previewPoint()?.position)));
+  readonly pinDescription = computed(() => this.moving() ? 'Move the map to adjust your pin.' :
+    this.checking() ? 'Checking the map for nearby roads.' :
+    !this.road() ? 'Move closer to a mapped road or path, or zoom in.' :
+    this.previewPoint() && this.pinLabel() !== this.road()?.label ? 'Road access: ' + this.road()!.label :
+    'Pin placed on a mapped road or path.');
+  readonly canConfirm = computed(() => !this.locating() && !this.moving() && !this.checking() && !!this.road());
 
   constructor() {
     addIcons({ locateOutline, location, locationOutline });
@@ -63,15 +63,17 @@ export class PlacePickerComponent {
   }
 
   private init(): void {
-    const start = this.initial()?.position ?? this.config.defaultCenter;
-    this.setPosition(start);
+    const initial = this.initial();
+    const start = initial?.position ?? this.config.defaultCenter;
+    this.previewPoint.set(initial);
+    this.gpsPreview.set(!!initial?.currentLocation || ['Your current location', 'Near your current location'].includes(initial?.label ?? ''));
     try {
       setWorkerUrl(new URL('maplibre/maplibre-gl-worker.mjs', document.baseURI).href);
       this.map = new MapLibreMap({
         container: this.container().nativeElement,
         style: this.config.mapStyleUrl,
         center: start,
-        zoom: 15,
+        zoom: 16,
         minZoom: 5,
         maxZoom: 19,
         maxBounds: [[116, 4], [127, 21.5]],
@@ -84,39 +86,67 @@ export class PlacePickerComponent {
         this.resizeObserver = new ResizeObserver(() => this.map?.resize());
         this.resizeObserver.observe(this.container().nativeElement);
       }
-      this.map.on('load', () => {
-        this.hasMap.set(true); this.mapError.set(false);
-        if (!this.manualCoordinates()) this.syncVisibleCenter();
-      });
-      this.map.on('error', () => { if (!this.hasMap()) this.mapError.set(true); });
-      this.map.on('movestart', event => { if (event.originalEvent) { this.moving.set(true); this.cancelLocation(); this.mapInteracted.emit(); } });
-      this.map.on('moveend', event => {
-        this.moving.set(false);
+      this.map.on('load', () => { this.hasMap.set(true); this.mapError.set(false); });
+      this.map.on('error', () => { if (!this.hasMap()) { this.mapError.set(true); this.checking.set(false); } });
+      this.map.on('movestart', event => {
+        if (this.adjusting) return;
         if (event.originalEvent) {
+          this.moving.set(true);
+          this.invalidateRoad();
           this.cancelLocation();
+          this.gpsPreview.set(false);
+          this.previewPoint.set(null);
           this.locationError.set('');
-          this.syncVisibleCenter();
-          // An intentionally moved pin is a manual selection rather than an implicit GPS record.
-          if (!this.matches(this.locationCandidate())) { this.gpsPreview.set(false); this.locationCandidate.set(null); }
-        } else if (this.hasMap() && !this.manualCoordinates()) {
-          this.syncVisibleCenter();
+          this.mapInteracted.emit();
         }
       });
-      const bounds = this.initial()?.viewport;
+      this.map.on('moveend', () => {
+        if (this.adjusting) return;
+        this.moving.set(false);
+        // ResizeObserver causes movement events too. Keep an already validated
+        // center stable when the footer changes size instead of resnapping.
+        const road = this.road();
+        const center = this.map?.getCenter();
+        if (road && center && (Math.abs(center.lng-road.position[0]) > 0.000002 || Math.abs(center.lat-road.position[1]) > 0.000002 || this.map!.getZoom() < 14)) {
+          this.invalidateRoad();
+        }
+      });
+      // Idle waits until the local tiles are ready. One projection per settled selection.
+      this.map.on('idle', () => this.settleRoad());
+      const bounds = initial?.viewport;
       if (bounds && validViewport(bounds)) {
-        // Keep the confirmed point at the crosshair while fitting the provider's entire extent.
         const dx = Math.max(start[0] - bounds[0], bounds[2] - start[0]);
         const dy = Math.max(start[1] - bounds[1], bounds[3] - start[1]);
         this.map.fitBounds([[start[0]-dx, start[1]-dy], [start[0]+dx, start[1]+dy]], { padding: 20, maxZoom: 16, duration: 0 });
       }
     } catch {
       this.mapError.set(true);
+      this.checking.set(false);
     }
   }
 
-  private matches(candidate: LngLat | undefined | null): boolean {
-    const point = this.position();
-    return !!candidate && !!point && Math.abs(candidate[0] - point[0]) < 0.000002 && Math.abs(candidate[1] - point[1]) < 0.000002;
+  private invalidateRoad(): void {
+    this.road.set(null);
+    this.pendingSnap = true;
+    this.checking.set(true);
+  }
+
+  private settleRoad(): void {
+    if (!this.map || !this.hasMap() || !this.pendingSnap || this.moving() || this.locating()) return;
+    this.pendingSnap = false;
+    const center = this.map.getCenter();
+    let road: RoadPin | null = null;
+    try { road = nearestRoadPin(this.map, [center.lng, center.lat]); } catch { /* Fail closed if map data is unavailable. */ }
+    if (road && isPhilippinePosition(road.position)) {
+      this.adjusting = true;
+      try {
+        this.map.jumpTo({ center: road.position });
+        const actual = this.map.getCenter();
+        if (Math.abs(actual.lng - road.position[0]) > 0.000002 || Math.abs(actual.lat - road.position[1]) > 0.000002) road = null;
+      } finally { this.adjusting = false; }
+    } else road = null;
+    this.road.set(road);
+    this.checking.set(false);
   }
 
   private cancelLocation(): void { this.locationGeneration++; this.locating.set(false); }
@@ -131,13 +161,12 @@ export class PlacePickerComponent {
     if (generation !== this.locationGeneration) return;
     this.locating.set(false);
     if (result.kind === 'located' && isPhilippinePosition(result.position)) {
-      this.locationCandidate.set(result.position);
       this.gpsPreview.set(true);
       this.previewPoint.set(null);
-      this.setPosition(result.position);
-      this.centerCoordinates();
+      this.centerOn(result.position);
     } else {
       this.locationError.set(result.kind === 'denied' ? 'Location permission was denied.' : 'Your location is unavailable. Move the pin or search instead.');
+      this.map?.triggerRepaint();
     }
   }
 
@@ -145,62 +174,26 @@ export class PlacePickerComponent {
     if (!isPhilippinePosition(place.position)) return;
     this.cancelLocation();
     this.locationError.set('');
-    this.locationCandidate.set(null);
-    this.gpsPreview.set(false);
+    this.gpsPreview.set(!!place.currentLocation);
     this.previewPoint.set(place);
-    this.setPosition(place.position);
-    this.centerCoordinates();
+    this.centerOn(place.position);
   }
 
-  private setPosition(point: LngLat): void {
-    this.longitude.set(point[0].toFixed(6));
-    this.latitude.set(point[1].toFixed(6));
-  }
-
-  editCoordinate(axis: 'lat' | 'lng', value: string | number | null | undefined): void {
-    this.cancelLocation();
-    this.gpsPreview.set(false);
-    this.locationCandidate.set(null);
-    this.manualEdited.set(true);
-    this.manualCoordinates.set(true);
-    (axis === 'lat' ? this.latitude : this.longitude).set(String(value ?? ''));
-  }
-
-  centerCoordinates(): void {
-    const point = this.position();
-    if (point && this.map) {
-      this.map.jumpTo({ center: point });
-      this.syncVisibleCenter();
-    }
-  }
-
-  private syncVisibleCenter(): void {
-    const center = this.map?.getCenter();
-    if (center) this.setPosition([center.lng, center.lat]);
-  }
-
-  toggleManualCoordinates(): void {
-    if (this.manualCoordinates()) {
-      if (!this.position()) return;
-      // Reconcile typed coordinates with the visible pin before hiding the fields.
-      this.centerCoordinates();
-    }
-    this.manualCoordinates.update(open => !open);
+  private centerOn(point: LngLat): void {
+    this.invalidateRoad();
+    this.map?.jumpTo({ center: point, zoom: Math.max(this.map.getZoom(), 16) });
+    this.map?.triggerRepaint();
   }
 
   confirm(): void {
     if (!this.canConfirm()) return;
-    if (this.hasMap()) {
-      if (this.manualCoordinates()) this.centerCoordinates();
-      else this.syncVisibleCenter();
-    }
-    const point = this.position();
-    if (!point) return;
-    const matchingInitial = this.matches(this.initial()?.position);
-    const currentLocation = this.gpsPreview() || (matchingInitial && ['Your current location','Near your current location'].includes(this.initial()?.label ?? ''));
-    const place = currentLocation ? { label: this.pinLabel(), position: point } :
-      this.matches(this.previewPoint()?.position) ? this.previewPoint()! :
-      this.matches(this.initial()?.position) ? this.initial()! : pinPlace(point);
+    const road = this.road();
+    if (!road || !this.map) return;
+    const center = this.map.getCenter();
+    if (Math.abs(center.lng - road.position[0]) > 0.000002 || Math.abs(center.lat - road.position[1]) > 0.000002) return;
+    const currentLocation = this.gpsPreview();
+    const preview = this.previewPoint();
+    const place = { ...pinPlace(road.position, this.pinLabel()), ...(preview?.name ? {name: preview.name} : {}), ...(preview?.attribution ? {attribution:preview.attribution} : {}), ...(currentLocation ? {currentLocation: true} : {}) };
     this.confirmed.emit({ place, currentLocation });
   }
 }

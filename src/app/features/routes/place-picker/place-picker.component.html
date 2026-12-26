@@ -2,10 +2,10 @@
   <div class="map-stage">
     <div class="map" #container aria-label="Map location picker"></div>
     @if (hasMap()) {
-      <div class="center-pin" aria-hidden="true"><ion-icon name="location" /></div>
+      <div class="center-pin" [class.unmatched]="!canConfirm()" aria-hidden="true"><ion-icon name="location" /></div>
     }
     @if (mapError() && !hasMap()) {
-      <div class="map-fallback" role="status">The map is unavailable. Enter your location coordinates below.</div>
+      <div class="map-fallback" role="status">The map is unavailable. Reopen the picker when the map is available.</div>
     }
     <div class="map-search-overlay"><ng-content select="[picker-search]" /></div>
     <ion-fab class="locate-fab">
@@ -22,23 +22,9 @@
         <ion-icon name="location-outline" color="primary" aria-hidden="true" />
         <div>
           <strong>{{ pinLabel() }}</strong>
-          <p>Move the map to adjust your pin.</p>
+          <p role="status">{{ pinDescription() }}</p>
         </div>
       </div>
-      @if (manualCoordinates() || mapError()) {
-        <div class="coordinates">
-          <ion-input label="Latitude" labelPlacement="floating" fill="outline" mode="md" inputmode="decimal"
-            [value]="latitude()" (ionInput)="editCoordinate('lat', $event.detail.value)" />
-          <ion-input label="Longitude" labelPlacement="floating" fill="outline" mode="md" inputmode="decimal"
-            [value]="longitude()" (ionInput)="editCoordinate('lng', $event.detail.value)" />
-        </div>
-        @if (!position()) { <ion-note color="warning" role="status">Enter a valid point in the Philippines.</ion-note> }
-      }
-      @if (!mapError()) {
-        <ion-button class="manual-toggle" fill="clear" size="small" (click)="toggleManualCoordinates()">
-          {{ manualCoordinates() ? 'Hide coordinates' : 'Enter coordinates manually' }}
-        </ion-button>
-      }
       <ion-button expand="block" class="confirm-action" [disabled]="!canConfirm()" (click)="confirm()">Confirm location</ion-button>
     </div>
   </footer>

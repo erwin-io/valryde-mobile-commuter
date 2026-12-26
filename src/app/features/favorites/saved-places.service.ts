@@ -57,7 +57,7 @@ export class SavedPlacesService {
   }
 
   rememberPlace(place: SelectedPlace): Promise<void> {
-    if (!validPlace(place)) return Promise.resolve();
+    if (!validPlace(place) || place.currentLocation) return Promise.resolve();
     const recent: RecentSelection = { type: 'place', place: copyPlace(place), at: Date.now() };
     return this.mutate(data => ({ ...data, recent: [recent, ...data.recent.filter(entry =>
       entry.type !== 'place' || entry.place.position.join(',') !== place.position.join(','))].slice(0, MAX_RECENT) }));
@@ -97,7 +97,7 @@ function validPlace(place: unknown): place is SelectedPlace {
 
 function copyPlace(place: SelectedPlace): SelectedPlace {
   // Persist the minimum public place data and attribution, not provider payloads or session identity.
-  return { label: place.label, position: [...place.position], ...(validText(place.name, 180) ? { name: place.name } : {}),
+  return { label: place.label.startsWith('Map pin ·') ? 'Selected location' : place.label, position: [...place.position], ...(validText(place.name, 180) ? { name: place.name } : {}),
     ...(validText(place.attribution, 180) ? { attribution: place.attribution } : {}) };
 }
 
