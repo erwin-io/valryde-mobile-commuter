@@ -9,9 +9,21 @@
     ion-list-header { padding-inline: 16px; }
     ion-searchbar { padding-inline: 0; }
     ion-button { min-height: 44px; margin: 8px 0; }
-    .location-selection { display: grid; gap: 8px; }
-    .location-selection ion-searchbar { --background: var(--valryde-surface); --box-shadow: none; --border-radius: 14px; }
-    .location-selection ion-list[inset] { margin: 4px 0; }
+    :host { display: block; height: 100%; }
+    .planner.map-mode { max-width: none; height: 100%; padding: 0; }
+    .location-search-overlay { pointer-events: none; max-height: 100%; min-height: 0; display: flex; flex-direction: column; }
+    .location-search-overlay ion-searchbar { --background: var(--valryde-surface); --box-shadow: 0 2px 10px #17211d24; --border-radius: 14px; padding: 0; flex: 0 0 auto; pointer-events: auto; }
+    .saved-shortcut { align-self: flex-start; pointer-events: auto; margin: 8px 0 0; --border-radius: 22px; --box-shadow: 0 2px 8px #17211d24; text-transform: none; font-size: 13px; }
+    .location-choices { margin-top: 8px; border-radius: 14px; background: var(--valryde-surface); box-shadow: 0 4px 18px #17211d30; max-height: min(48dvh, 360px); min-height: 0; flex: 0 1 auto; overflow: auto; pointer-events: auto; }
+    .choices-header { display: flex; align-items: center; justify-content: space-between; padding-inline: 12px 4px; }
+    .choices-header ion-button { margin: 0; min-width: 44px; }
+    .location-choices ion-list { margin: 0; padding: 0; background: var(--valryde-surface); }
+    .location-choices ion-item { --min-height: 52px; --padding-start: 12px; --background: var(--valryde-surface); }
+    .location-choices ion-item ion-icon { font-size: 20px; margin-inline-end: 12px; }
+    .location-choices .note { padding: 0 12px; margin: 8px 0; }
+    .guest-search { padding: 4px 12px 0; }
+    .guest-search ion-note { font-size: 13px; }
+    .guest-search ion-button { margin: 0; }
     .note { display: block; margin: 12px 0; line-height: 1.45; font-size: 13px; }
     .attribution { text-align: end; }
     .pending { display: flex; align-items: center; gap: 8px; padding: 16px 0; }

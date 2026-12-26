@@ -257,11 +257,11 @@
           <ion-title>{{ taskTitle() }}</ion-title>
         </ion-toolbar>
       </ion-header>
-      <ion-content class="task-content">
+      <ion-content class="task-content" [class.picker-task]="pickerTask()" [scrollY]="!pickerTask()">
         @if (tripOpen()) {
           <app-trip-planner (browse)="closeTrip()" (routeSelected)="openTripRoute($event)" (signInRequested)="signInForTrip($event)" />
         } @else if (pickingPlace()) {
-          <div class="task-picker"><app-place-picker [initial]="chosenPlace()" (confirmed)="openPlace($event)" (cancelled)="cancelExplorePicker()" /></div>
+          <app-place-picker [initial]="chosenPlace()" (confirmed)="openPlace($event.place, !$event.currentLocation)" />
         } @else if (chosenPlace(); as place) {
           <section class="task-place" aria-label="Place details">
           <h2>{{ place.name || place.label }}</h2>

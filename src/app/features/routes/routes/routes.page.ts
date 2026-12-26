@@ -114,6 +114,7 @@ export class RoutesPage {
   private dismissalGeneration = 0;
   private savedPlaceGeneration = 0;
   private pendingSavedId: string | null = null;
+  protected readonly pickerTask = computed(() => this.tripOpen() ? !!this.planner()?.picking() : this.pickingPlace());
   protected readonly nestedTask = computed(() => this.tripOpen() ? !!this.planner()?.picking() : this.pickingPlace() && !!this.chosenPlace());
   protected readonly taskTitle = computed(() => this.tripOpen()
     ? this.planner()?.picking() ? this.planner()?.field() === 'destination' ? 'Choose destination' : 'Choose starting point' : 'Plan a direct trip'
@@ -362,13 +363,13 @@ export class RoutesPage {
     this.openPlace(selectedPlace(place, this.placeSearch.attribution()));
   }
 
-  protected openPlace(place: SelectedPlace): void {
+  protected openPlace(place: SelectedPlace, remember = true): void {
     if (this.taskClosing()) return;
     this.invalidateSavedPlace();
     this.placeSearch.clear();
     this.chosenPlace.set(place);
     this.pickingPlace.set(false);
-    void this.saved.rememberPlace(place).catch(() => this.notice.set('Recent searches could not be saved.'));
+    if (remember) void this.saved.rememberPlace(place).catch(() => this.notice.set('Recent searches could not be saved.'));
   }
 
   protected async viewPlace(place: SelectedPlace): Promise<void> {
@@ -409,11 +410,6 @@ export class RoutesPage {
       this.placeSearch.clear();
       this.pickingPlace.set(true);
     }
-  }
-
-  protected cancelExplorePicker(): void {
-    if (this.chosenPlace()) this.pickingPlace.set(false);
-    else void this.dismissTask(true);
   }
 
   protected taskBack(): void {

@@ -7,7 +7,8 @@ import { Subject, firstValueFrom, of, throwError } from 'rxjs';
 import { APP_CONFIG } from '../../core/app-config';
 import { REQUIRES_AUTH } from '../../core/auth/auth-api.service';
 import { SessionService, SessionStatus } from '../../core/auth/session.service';
-import { LocationResult, LocationService } from '../map/location.service';
+import { LocationService } from '../map/location.service';
+import { selectedPlace } from './place-selection';
 import { TripPlannerComponent } from './trip-planner/trip-planner.component';
 import { DirectRouteCandidate, DirectRouteDiscovery, Place, PlaceSearchResult, TripPlannerService } from './trip-planner.service';
 
@@ -85,6 +86,7 @@ describe('TripPlannerComponent', () => {
     component.updateQuery('IT Park');
     component.searchPlaces();
     component.selectPlace(park);
+    component.confirmPin(selectedPlace(park, attribution));
   }
 
   function chooseOrigin(component: TripPlannerComponent) {
@@ -93,16 +95,17 @@ describe('TripPlannerComponent', () => {
     component.updateQuery('Carbon');
     component.searchPlaces();
     component.selectPlace(carbon);
+    component.confirmPin(selectedPlace(carbon, attribution));
   }
 
   it('requires a signed-in account for place search and leaves public route browsing available', async () => {
     const { fixture, component, text } = await setup('signed-out');
     component.chooseField('origin');
+    component.updateQuery('Carbon');
     fixture.detectChanges();
     await fixture.whenStable();
     expect(component.picking()).toBe(true);
-    expect(text()).toContain('Sign in to search places');
-    component.updateQuery('Carbon');
+    expect(text()).toContain('Sign in for address search');
     component.searchPlaces();
     expect(search).not.toHaveBeenCalled();
     const browse = vi.fn();
@@ -133,12 +136,11 @@ describe('TripPlannerComponent', () => {
     expect(component.origin()?.label).toBe(carbon.label);
   });
 
-  it('uses location only on demand and discovers direct rides only after explicit selection and action', async () => {
+  it('discovers direct rides only after confirmed selections and explicit action', async () => {
     const { fixture, component, text } = await setup();
     expect(locate).not.toHaveBeenCalled();
-    locate.mockResolvedValue({ kind:'located', position:[carbon.lng, carbon.lat] });
-    await component.useCurrentLocation();
-    expect(locate).toHaveBeenCalledTimes(1);
+    component.chooseField('origin');
+    component.confirmPin({ label:'Your current location', position:[carbon.lng, carbon.lat] }, true);
     expect(component.field()).toBe('destination');
     chooseDestination(component);
     expect(discover).not.toHaveBeenCalled();
@@ -157,13 +159,8 @@ describe('TripPlannerComponent', () => {
     expect(selected).toHaveBeenCalledWith(result);
   });
 
-  it('permits manual origin after denied location and reports no direct route found', async () => {
+  it('permits manual origin and reports no direct route found', async () => {
     const { fixture, component, text } = await setup();
-    component.chooseField('origin');
-    locate.mockResolvedValue({ kind:'denied' });
-    await component.useCurrentLocation();
-    await fixture.whenStable();
-    expect(text()).toContain('Location permission was denied');
     chooseOrigin(component);
     chooseDestination(component);
     discover.mockReturnValueOnce(of({ candidates:[], directRouteFound:false }));
@@ -204,15 +201,8 @@ describe('TripPlannerComponent', () => {
     expect(component.places()).toEqual([park]);
   });
 
-  it('cancels discovery when changing an endpoint and location when switching field', async () => {
+  it('cancels discovery when changing a confirmed endpoint', async () => {
     const { component } = await setup();
-    let resolve!: (value: LocationResult) => void;
-    locate.mockReturnValue(new Promise<LocationResult>(r => { resolve = r; }));
-    const old = component.useCurrentLocation();
-    component.chooseField('destination');
-    resolve({ kind:'located', position:[carbon.lng, carbon.lat] });
-    await old;
-    expect(component.origin()).toBeNull();
     chooseOrigin(component);
     chooseDestination(component);
     const pending = new Subject<DirectRouteDiscovery>();
@@ -256,6 +246,19 @@ describe('TripPlannerComponent', () => {
     component.cancelPicker();
     expect(component.origin()?.label).toBe('Manual origin');
     expect(component.destination()).toBeNull();
+  });
+
+  it('previews a search result on the map before confirming the endpoint', async () => {
+    const { fixture, component } = await setup();
+    component.chooseField('origin');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    component.selectPlace(carbon);
+    expect(component.origin()).toBeNull();
+    expect(component.picking()).toBe(true);
+    component.confirmPin(selectedPlace(carbon, attribution));
+    expect(component.origin()?.label).toBe(carbon.label);
+    expect(component.picking()).toBe(false);
   });
 
 });
