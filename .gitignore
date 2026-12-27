@@ -159,3 +159,13 @@ vite.config.ts.timestamp-*
 
 # Ephemeral Google Actions OIDC credentials
 gha-creds-*.json
+
+# Android release signing keys and local signing configuration
+/valryde-mobile-commuter
+/.signing/
+*.jks
+*.keystore
+*.p12
+*.pfx
+**/keystore.properties
+**/key.properties
