@@ -156,6 +156,25 @@ function correctionPath(route: RouteIndex | undefined, from: LngLat, to: LngLat,
   return path.length <= MAX_CORRECTION_DISTANCE && path.length <= distance * 2 + 30 ? path : undefined;
 }
 
+/** When the latest fix supports a safe forward projection, reconcile against
+ * its endpoint over the full remaining budget instead of racing to the fix and
+ * then pausing. Reject excessive catch-up speeds and ambiguous/backward paths. */
+function reconcileMovingPrediction(route: RouteIndex | undefined, from: LngLat, heading: number,
+                                   row: MapVehicle, before: MapVehicle, now: number): Motion['prediction'] {
+  const projected = predictionPath(route, row, now);
+  if (!route || !projected) return undefined;
+  const target = projected.path.coordinates.at(-1)!;
+  const targetHeading = bearing(projected.path.coordinates.at(-2)!, target);
+  const duration = projected.until - now;
+  const speed = Math.max(row.position.speedKph ?? 0, before.position.speedKph ?? 0);
+  // A modest catch-up allowance handles packet jitter, but never compress a
+  // ten-second displacement into a one-second animation or exceed 80 km/h.
+  const maxMeters = Math.min(80, speed * 1.35 + 4) / 3600 * duration;
+  const path = measuredPath(route, from, target, heading, targetHeading, maxMeters);
+  if (!path || path.length < 1) return undefined;
+  return { path, start: now, duration, until: projected.until };
+}
+
 /** Retain measured rows separately from their bounded display trajectory. */
 export class VehicleMotion {
   private readonly records = new Map<string, Motion>();
@@ -228,11 +247,13 @@ export class VehicleMotion {
       const measured = canContinue && !wasPredicted && !stopped && plausible &&
         (!lines?.length || !!row.directionId && this.directionRoutes.has(row.directionId))
         ? measuredPath(route, from, to, headingFrom, row.position.heading, maximum) : undefined;
-      // With trustworthy speed, don't lag a whole fix interval behind: reconcile
-      // quickly to the latest actual point, then advance only within its deadline.
+      // The last rendered coordinate, not the previous GPS coordinate, is the
+      // starting point. If prediction is not safe, play the observed path over
+      // the actual sampling interval. A moving vehicle must not sprint to the
+      // next fix and remain artificially stationary for the rest of that gap.
       const path = correction ?? measured;
-      const duration = correction ? Math.min(1000, Math.max(250, correction.length * 12)) :
-        measured ? (row.position.speedKph !== undefined ? Math.min(1000, gap * 0.2) : Math.min(8000, gap * 0.8)) : 0;
+      const duration = path ? (stopped ? Math.max(400, path.length / 0.015) :
+        Math.max(gap, path.length / (80 / 3600))) : 0;
       const motionConsistent = !before || gap <= 0 || distance >= 1;
       // On real startup the REST snapshot can arrive before WebSocket auth.
       // Once the first live baseline authorizes that same measured fix, it may
@@ -242,10 +263,13 @@ export class VehicleMotion {
       const firstLive = before?.tier === 'snapshot' && sameScope && gap >= 0 &&
         (gap > 0 || distance < 1) && previous?.lastPredictedFix !== row.position.fixTime;
       const newerLive = sameScope && gap > 0 && (before?.tier === 'live' || before?.tier === 'reconnecting');
-      const prediction = animate && motionConsistent && (!before || firstLive || newerLive) ?
-        predictionPath(lines?.length ? route : undefined, row, now + duration) : undefined;
-      this.records.set(row.jeepneyId, { row, path: path ?? pathOf([to, to]), headingFrom, started: now,
-        duration, correction: !!correction, prediction,
+      const directed = lines?.length ? route : undefined;
+      const blended = canContinue && motionConsistent && !stopped && before && path ?
+        reconcileMovingPrediction(directed, from, headingFrom, row, before, now) : undefined;
+      const prediction = blended ?? (animate && motionConsistent && (!before || firstLive || newerLive) ?
+        predictionPath(directed, row, now + duration) : undefined);
+      this.records.set(row.jeepneyId, { row, path: blended ? pathOf([from, from]) : path ?? pathOf([to, to]), headingFrom, started: now,
+        duration: blended ? 0 : duration, correction: !!correction && !blended, prediction,
         lastPredictedFix: prediction ? row.position.fixTime : sameScope ? previous?.lastPredictedFix : undefined });
     }
   }

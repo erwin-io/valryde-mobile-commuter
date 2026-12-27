@@ -1,4 +1,4 @@
-import { headingLabel, mapSnapshot, vehicleStatus, type MapVehicle } from './vehicle-map';
+import { greatCircleMeters, headingLabel, mapSnapshot, vehicleStatus, type MapVehicle } from './vehicle-map';
 import { VehicleMotion } from './vehicle-motion';
 
 const fix = '2026-12-23T00:00:00Z';
@@ -28,17 +28,17 @@ describe('commuter map rendering', () => {
     const start = motion.sample(10_000);
     expect(start.vehicles[0]?.position).toEqual([123.9, 10.31]);
     expect(start.moving).toBe(true);
-    const middle = motion.sample(14_000);
+    const middle = motion.sample(15_000);
     expect(middle.vehicles[0]?.position[0]).toBeCloseTo(123.9005, 6);
     expect(middle.vehicles[0]?.row.position.fixTime).toBe('2026-12-23T00:00:10.000Z');
-    const end = motion.sample(18_000);
+    const end = motion.sample(20_000);
     expect(end.vehicles[0]?.position).toEqual([123.901, 10.31]);
     expect(end.moving).toBe(false);
     // Delayed packets cannot move the marker back. Expiry/tombstone is authoritative.
-    motion.update([base], 18_500, true);
-    expect(motion.sample(19_000).vehicles[0]?.position[0]).toBeCloseTo(123.901);
-    motion.update([], 20_000, true);
-    expect(motion.sample(20_001).vehicles).toEqual([]);
+    motion.update([base], 20_500, true);
+    expect(motion.sample(21_000).vehicles[0]?.position[0]).toBeCloseTo(123.901);
+    motion.update([], 22_000, true);
+    expect(motion.sample(22_001).vehicles).toEqual([]);
   });
 
   it('labels retained renewal GPS as recent, freezes at the last measured fix and does not interpolate until new live data', () => {
@@ -72,11 +72,11 @@ describe('road geometry interpolation', () => {
     const second = {...moving(123.901,10),position:{...moving(123.901,10).position,latitude:10.311,heading:0}};
     motion.update([base],0,true,line);
     motion.update([second],10000,true,line);
-    const middle=motion.sample(14000).vehicles[0]!;
+    const middle=motion.sample(15000).vehicles[0]!;
     expect(middle.position[0]).toBeCloseTo(123.901,4);
     expect(middle.position[1]).toBeCloseTo(10.31,4);
     expect(middle.heading).toBeCloseTo(45.5);
-    expect(motion.sample(18000).vehicles[0]?.position).toEqual([123.901,10.311]);
+    expect(motion.sample(20000).vehicles[0]?.position).toEqual([123.901,10.311]);
   });
   it('snaps wrong-order geometry, uncertain jumps, fallback snapshots, and route revision changes', () => {
     const line: [number,number][] = [[123.902,10.31],[123.9,10.31]];
@@ -168,7 +168,7 @@ describe('bounded measured-speed route prediction', () => {
     expect(halfway.position[0]).toBeGreaterThan(stopped.position.longitude);
     expect(halfway.predicted).toBe(true);
     expect(halfway.row.position).toEqual(stopped.position);
-    const end = motion.sample(9000);
+    const end = motion.sample(14000);
     expect(end.vehicles[0]?.position).toEqual([123.9003,10.31]);
     expect(end.vehicles[0]?.predicted).toBe(false);
     expect(end.moving).toBe(false);
@@ -183,7 +183,9 @@ describe('bounded measured-speed route prediction', () => {
     motion.update([actual],6000,true,undefined,lines);
     expect(motion.sample(6000).vehicles[0]?.position).toEqual(predicted);
     expect(motion.sample(6300).vehicles[0]!.position[0]).toBeGreaterThan(predicted[0]);
-    expect(motion.sample(8000).vehicles[0]!.position[0]).toBeGreaterThan(actual.position.longitude);
+    expect(motion.sample(8000).vehicles[0]!.position[0]).toBeGreaterThan(predicted[0]);
+    expect(motion.sample(14000).vehicles[0]!.position[0]).toBeGreaterThan(actual.position.longitude);
+    expect(motion.sample(16000).moving).toBe(false);
     expect(motion.sample(8000).vehicles[0]?.row.position).toEqual(actual.position);
   });
 
@@ -250,6 +252,42 @@ describe('bounded measured-speed route prediction', () => {
     unchanged.position.heading=270;
     motion.update([unchanged],30000,true,undefined,geometry);
     expect(motion.sample(35000)).toMatchObject({moving:false,vehicles:[{position:[123.9149,10.31],predicted:false}]});
+  });
+
+  it('uses the full measured fix cadence when a moving vehicle cannot safely predict', () => {
+    const motion = new VehicleMotion();
+    motion.update([live(123.9,0,18,0)],0,true,undefined,lines);
+    const next = live(123.90045,10,18,10000); // about 49m over 10 seconds
+    motion.update([next],10000,true,undefined,lines);
+    const positions = Array.from({length: 11}, (_, i) => motion.sample(10000+i*1000).vehicles[0]!.position);
+    const steps = positions.slice(1).map((p,i) => greatCircleMeters(positions[i]!,p));
+    expect(Math.min(...steps)).toBeGreaterThan(4);
+    expect(Math.max(...steps)).toBeLessThan(6);
+    expect(positions.at(-1)).toEqual([next.position.longitude,next.position.latitude]);
+    expect(motion.sample(20000).moving).toBe(false);
+  });
+
+  it('reconciles ten-second moving fixes at a believable pace rather than sprinting then pausing', () => {
+    const motion = new VehicleMotion();
+    let previous = [123.9,10.31] as [number,number];
+    let longitude=123.9;
+    const speeds = [18,18,36,12,18];
+    let lastActual = live(longitude,0,speeds[0],9000);
+    motion.update([lastActual],0,true,undefined,lines);
+    for (let i=1; i<speeds.length; i++) {
+      // Advance the measured source by the previous speed over the fix interval.
+      longitude += speeds[i-1]! * 10 / 3.6 / greatCircleMeters([0,10.31],[1,10.31]);
+      const now=i*10000;
+      previous=motion.sample(now).vehicles[0]!.position;
+      lastActual=live(longitude,i*10,speeds[i],now+9000);
+      motion.update([lastActual],now,true,undefined,lines);
+      expect(greatCircleMeters(previous,motion.sample(now).vehicles[0]!.position)).toBeLessThan(1);
+      const samples=Array.from({length:9},(_,j)=>motion.sample(now+(j+1)*1000).vehicles[0]!);
+      const distances=samples.map((v,j)=>greatCircleMeters(j===0?previous:samples[j-1]!.position,v.position));
+      expect(Math.min(...distances)).toBeGreaterThan(0.5);
+      expect(Math.max(...distances)).toBeLessThan(16);
+      expect(samples.every(v=>v.row.position===lastActual.position)).toBe(true);
+    }
   });
 
   it('handles five asynchronous vehicles independently without moving a stopped or delayed tracker indefinitely',()=>{
