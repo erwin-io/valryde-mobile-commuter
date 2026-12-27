@@ -8,7 +8,7 @@ import { GOOGLE_SIGN_IN } from '../../core/auth/google-sign-in';
 import { AuthApiService } from '../../core/auth/auth-api.service';
 import { testUser } from '../../core/auth/auth.test-helpers';
 import { SessionService, SessionStatus } from '../../core/auth/session.service';
-import { AccountPage } from './account/account.page';
+import { ACCOUNT_BUILD_INFO, AccountPage } from './account/account.page';
 import { EmailLinkPage } from './email-link/email-link.page';
 import { EmailRequestPage } from './email-request/email-request.page';
 import { PasswordPage } from './password/password.page';
@@ -28,6 +28,7 @@ async function settle(fixture: ComponentFixture<unknown>) {
 }
 
 describe('Account pages', () => {
+  let buildInfo: ReturnType<typeof vi.fn>;
   let api: Record<string, ReturnType<typeof vi.fn>>;
   let session: {
     status: ReturnType<typeof signal<SessionStatus>>;
@@ -50,6 +51,7 @@ describe('Account pages', () => {
         { provide: AuthApiService, useValue: api },
         { provide: SessionService, useValue: session },
         { provide: GOOGLE_SIGN_IN, useValue: google },
+        { provide: ACCOUNT_BUILD_INFO, useValue: buildInfo },
       ],
     });
     const router = TestBed.inject(Router);
@@ -72,6 +74,7 @@ describe('Account pages', () => {
   }
 
   beforeEach(() => {
+    buildInfo = vi.fn(async () => null);
     api = {
       register: vi.fn(),
       resendVerification: vi.fn(() => of({ message: 'ok' })),
@@ -465,6 +468,21 @@ describe('Account pages', () => {
   });
 
   describe('AccountPage', () => {
+    it('shows the installed native version and build on the Account screen without signing in', async () => {
+      buildInfo.mockResolvedValue({ name: 'VALRYDE', id: 'com.valryde.commuter', version: '1.0-ci.2-aaaaaaaaaaaa', build: '2' });
+      const { fixture, text } = render(AccountPage);
+      await settle(fixture);
+      expect(text()).toContain('Version 1.0-ci.2-aaaaaaaaaaaa · Build 2');
+    });
+
+    it('keeps Account usable if native metadata is unavailable', async () => {
+      buildInfo.mockRejectedValue(new Error('native metadata unavailable'));
+      const { fixture, text } = render(AccountPage);
+      await settle(fixture);
+      expect(text()).toContain('Create an account');
+      expect(text()).not.toContain('Installed app build');
+    });
+
     it('offers sign-in and registration when signed out', async () => {
       const { fixture, text } = render(AccountPage);
       await settle(fixture);

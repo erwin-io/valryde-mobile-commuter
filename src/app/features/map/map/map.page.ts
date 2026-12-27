@@ -39,7 +39,7 @@ import { RouteSelectionService } from '../../routes/route-selection.service';
 import { LngLat, LocationService } from '../location.service';
 import { MapPlace, MapViewport, TransitMapComponent } from '../transit-map/transit-map.component';
 import { followSheetControls } from './sheet-controls-layout';
-import { fixLabel, headingLabel, mapSnapshot, sortVisibleVehicles, vehicleStatus } from '../../tracking/vehicle-map';
+import { fixLabel, headingLabel, mapSnapshot, sortVisibleVehicles, vehicleStatus, type MapVehicle } from '../../tracking/vehicle-map';
 
 @Component({
   selector: 'app-map-page',
@@ -177,11 +177,18 @@ export class MapPage {
     if (!this.tracking() && this.adaptive().status === 'connecting') return 'Finding current jeepneys…';
     return 'Vehicle positions are unavailable right now. Route details still work.';
   });
-  protected readonly vehicleStatus = vehicleStatus;
+  private readonly estimatedMarkers = signal<ReadonlySet<string>>(new Set());
+  protected readonly hasPredictedMarkers = computed(() => this.mapVehicles().some(row =>
+    row.tier === 'live' && this.estimatedMarkers().has(row.jeepneyId)));
+  protected markerEstimateChange(ids: string[]): void { this.estimatedMarkers.set(new Set(ids)); }
+  protected vehicleStatus(row: MapVehicle): string {
+    return row.tier === 'live' && this.estimatedMarkers().has(row.jeepneyId)
+      ? 'Estimated marker · recent GPS' : vehicleStatus(row);
+  }
   protected readonly headingLabel = headingLabel;
   protected readonly fixLabel = fixLabel;
   protected distanceLabel(meters: number): string { return meters < 1000 ? meters + ' m' : (meters / 1000).toFixed(1) + ' km'; }
-  private readonly foreground = signal(!document.hidden);
+  protected readonly foreground = signal(!document.hidden);
   private readonly centers = new ReplaySubject<Center>(1);
   private explained = false;
   private stopWatch?: () => void;

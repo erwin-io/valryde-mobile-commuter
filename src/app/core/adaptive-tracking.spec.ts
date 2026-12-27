@@ -353,6 +353,36 @@ describe('route-wide planned gateway renewal', () => {
       expect(f.latest()).toEqual({ status: 'unavailable', vehicles: [] });
     } finally { f.sub.unsubscribe(); }
   });
+  it('derives a monotonic measured-speed deadline from actual fix age, not any wire prediction field', async () => {
+    const f = fixture();
+    try {
+      await vi.advanceTimersByTimeAsync(0); f.sockets[0]!.ready();
+      const measured = {...noCenter, predictionUntilMs: 999999, position:{...noCenter.position,speedKph:36,
+        fixTime:new Date(Date.parse(now)-4000).toISOString()}};
+      f.sockets[0]!.message({...routeFrame,vehicles:[measured]});
+      expect(f.latest()?.vehicles[0]?.predictionUntilMs).toBe(5000);
+      expect(f.latest()?.vehicles[0]?.position).toEqual(measured.position);
+      f.sockets[0]!.closed();
+      expect(f.latest()?.status).toBe('reconnecting');
+      expect(f.latest()?.vehicles[0]?.predictionUntilMs).toBeUndefined();
+    } finally {f.sub.unsubscribe();}
+  });
+  it('removes a route position exactly at its original conservative authorization deadline',async()=>{
+    const f=fixture();
+    try {
+      await vi.advanceTimersByTimeAsync(0); f.sockets[0]!.ready();
+      const short={...noCenter,availableUntil:new Date(Date.parse(now)+3400).toISOString(),position:{...noCenter.position,speedKph:12}};
+      f.sockets[0]!.message({...routeFrame,vehicles:[short]});
+      expect(f.latest()?.vehicles[0]?.predictionUntilMs).toBe(2400);
+      await vi.advanceTimersByTimeAsync(2399);
+      expect(f.latest()?.vehicles).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(f.latest()).toEqual({status:'available',vehicles:[]});
+      expect(f.token).toHaveBeenCalledTimes(1);
+      expect(f.sockets).toHaveLength(1);
+    } finally {f.sub.unsubscribe();}
+  });
+
   it('keeps direction-only planned reauthentication behavior unchanged', async () => {
     vi.useFakeTimers();
     const first = new RenewalSocket(), second = new RenewalSocket();

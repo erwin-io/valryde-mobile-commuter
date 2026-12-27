@@ -156,3 +156,6 @@ vite.config.ts.timestamp-*
 # Local agent workspace and credential-bearing test configuration
 /.claude/
 /.scaffold-reference/
+
+# Ephemeral Google Actions OIDC credentials
+gha-creds-*.json

@@ -104,6 +104,9 @@
         }
       }
     }
+    @if (nativeBuild(); as info) {
+      <p class="fine-print" aria-label="Installed app build">Version {{ info.version }} · Build {{ info.build }}</p>
+    }
   </div>
 </ion-content>
 

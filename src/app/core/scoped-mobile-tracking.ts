@@ -11,7 +11,7 @@ export interface Vehicle {
   /** Public vehicle registration metadata; never driver/operator identity. */
   plateNo?: string;
   colorHex?: string;
-  position: { latitude: number; longitude: number; heading: number; fixTime: string };
+  position: { latitude: number; longitude: number; heading: number; fixTime: string; speedKph?: number };
 }
 export interface Snapshot {
   availability: 'AVAILABLE' | 'UNAVAILABLE';
@@ -56,6 +56,10 @@ export function decodeSnapshot(value: unknown, kind: TrackingScope, id: string):
         (kind === 'route-direction' && (directionId !== id || routeCompliance !== 'ON_ROUTE')) ||
         (kind === 'route' && (v['routeId'] !== id || !((directionId !== null && routeCompliance === 'ON_ROUTE') || (directionId === null && routeCompliance === 'UNKNOWN')))) ||
         heading === 360 || Date.parse(fixTime) > Date.parse(snapshotAt)) throw new Error('Invalid tracking position');
+    const speed = p['speedKph'];
+    // Optional measured route speed is additive. Missing or malformed speed never
+    // authorizes dead reckoning; zero is a legitimate stopped GPS measurement.
+    const speedKph = kind === 'route' && typeof speed === 'number' && Number.isFinite(speed) && speed >= 0 && speed <= 300 ? speed : undefined;
     const plateNo = v['plateNo'];
     const colorHex = v['colorHex'];
     const publicRegistration = (kind === 'route-direction' || kind === 'route') ? {
@@ -64,7 +68,7 @@ export function decodeSnapshot(value: unknown, kind: TrackingScope, id: string):
     } : {};
     seen.add(jeepneyId);
     return { jeepneyId, directionId, ...(kind === 'route' ? { routeId: id } : {}), routeCompliance, availableUntil, ...publicRegistration,
-      position: { latitude: number(p['latitude'], -90, 90), longitude: number(p['longitude'], -180, 180), heading, fixTime } };
+      position: { latitude: number(p['latitude'], -90, 90), longitude: number(p['longitude'], -180, 180), heading, fixTime, ...(speedKph !== undefined ? { speedKph } : {}) } };
   });
   return { availability, snapshotAt, vehicles };
 }

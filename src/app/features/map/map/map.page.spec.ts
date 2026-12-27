@@ -26,6 +26,7 @@ class FakeTransitMap {
   readonly routeCode = input('');
   readonly selectedVehicleId = input<string | null>(null);
   readonly vehicleSelected = output<string>();
+  readonly markerEstimates = output<string[]>();
   readonly routeLine = input<unknown>(null);
   readonly routeLines = input<unknown>([]);
   readonly routeRevalidating = input(false);

@@ -10,7 +10,7 @@ interface TrackingSocketOptions {
 }
 
 export type Center = { latitude: number; longitude: number };
-export type AdaptiveVehicle = Vehicle & ({ tier: 'live'; distanceMeters?: number } | { tier: 'estimated'; distanceMeters: number });
+export type AdaptiveVehicle = Vehicle & { predictionUntilMs?: number } & ({ tier: 'live'; distanceMeters?: number } | { tier: 'estimated'; distanceMeters: number });
 export type AdaptiveTrackingView = { status: 'connecting' | 'reconnecting' | 'available' | 'unavailable' | 'scope-lost'; vehicles: AdaptiveVehicle[] };
 export function decodeAdaptive(value: unknown, direction: string, nearby = true, kind: 'route-direction' | 'route' = 'route-direction'): { vehicles: AdaptiveVehicle[]; snapshotAt: string } {
   const snapshot = decodeSnapshot(value, kind, direction);
@@ -95,6 +95,7 @@ export function adaptiveTrackingView(options: TrackingSocketOptions, direction: 
     let attempt = 0;
     let rows: AdaptiveVehicle[] = [], retry: ReturnType<typeof setTimeout> | undefined;
     let handshake: ReturnType<typeof setTimeout> | undefined;
+    let routeExpiry: ReturnType<typeof setTimeout> | undefined;
     // Only a gateway's explicit, planned reauthentication may preserve existing
     // measured positions. Retention uses the original frame clock, not the new socket.
     let renewal: { rows: AdaptiveVehicle[]; at: number; received: number; center?: Center; visibleCount: number } | undefined;
@@ -119,7 +120,7 @@ export function adaptiveTrackingView(options: TrackingSocketOptions, direction: 
         Math.max(1, Math.min(...hold.rows.map(expiryAt)) - freshnessClock(hold.at, hold.received)));
     };
     const clear = (status: AdaptiveTrackingView['status']) => {
-      endRenewal();
+      endRenewal(); clearTimeout(routeExpiry);
       rows = []; available = false; lastVisibleCount = 0; sub.next({ status, vehicles: [] });
     };
     const schedule = () => {
@@ -140,7 +141,7 @@ export function adaptiveTrackingView(options: TrackingSocketOptions, direction: 
       }
       renewal = { rows: rows.filter(row => row.tier === 'live'), at: previousAt, received: receivedAt, center: initial, visibleCount: -1 };
       socket = undefined; ready = false; baseline = false; available = false;
-      rows = []; lastVisibleCount = 0; clearTimeout(handshake); s.close();
+      rows = []; lastVisibleCount = 0; clearTimeout(handshake); clearTimeout(routeExpiry); s.close();
       emitRenewal(true);
       if (terminated || sub.closed) return;
       // Bound the entire grace period, including a slow token refresh. A normal
@@ -214,11 +215,26 @@ export function adaptiveTrackingView(options: TrackingSocketOptions, direction: 
     const emit = (force = false) => {
       const now = previousAt + performance.now() - receivedAt + 1000;
       const visible = available ? rows.filter(v => Math.min(Date.parse(v.availableUntil), Date.parse(v.position.fixTime) + 30_000) > now) : [];
+      // One exact nearest-expiry timer for the route, never one timer per vehicle.
+      // It removes expired positions even while the display prediction is frozen.
+      if (kind === 'route') {
+        clearTimeout(routeExpiry);
+        if (visible.length) routeExpiry = setTimeout(() => emit(), Math.max(1, Math.min(...visible.map(expiryAt)) - now));
+      }
       // Real frames always update; periodic expiry checks emit only on removal.
       // This avoids rebuilding the map and list every second between GPS fixes.
       if (force || visible.length !== lastVisibleCount) {
         lastVisibleCount = visible.length;
-        sub.next({ status: available ? 'available' : 'unavailable', vehicles: visible });
+        // Deadline uses the trusted server frame clock and the browser's monotonic
+        // clock: never extend a measured fix past 10s or its original authorization.
+        // This is client-only metadata, not a field accepted from untrusted wire JSON.
+        const vehicles = kind === 'route' ? visible.map(row => {
+          if (row.tier !== 'live' || row.position.speedKph === undefined) return row;
+          const deadline = receivedAt + Math.min(Date.parse(row.availableUntil),
+            Date.parse(row.position.fixTime) + 10_000) - previousAt - 1000;
+          return { ...row, predictionUntilMs: deadline };
+        }) : visible;
+        sub.next({ status: available ? 'available' : 'unavailable', vehicles });
       }
     };
     clear('connecting');
@@ -247,6 +263,6 @@ export function adaptiveTrackingView(options: TrackingSocketOptions, direction: 
       }
       if (baseline && available && rows.length) emit();
     }, 1100);
-    return () => { terminated = true; centersSub?.unsubscribe(); clearTimeout(retry); clearTimeout(handshake); endRenewal(); clearInterval(updates); const s=socket; socket=undefined; s?.close(); };
+    return () => { terminated = true; centersSub?.unsubscribe(); clearTimeout(retry); clearTimeout(handshake); clearTimeout(routeExpiry); endRenewal(); clearInterval(updates); const s=socket; socket=undefined; s?.close(); };
   });
 }

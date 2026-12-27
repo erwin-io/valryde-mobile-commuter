@@ -1,5 +1,16 @@
 apply plugin: 'com.android.application'
 
+// Optional CI-only version override. Local Android Studio releases retain their defaults.
+def ciVersionCode = providers.gradleProperty('valrydeVersionCode').orNull
+def ciVersionName = providers.gradleProperty('valrydeVersionName').orNull
+if ((ciVersionCode == null) != (ciVersionName == null)) {
+    throw new GradleException('Both CI version properties are required')
+}
+if (ciVersionCode != null && (!(ciVersionCode ==~ /[1-9][0-9]{0,9}/) ||
+    ciVersionCode.toLong() > 2100000000L || !(ciVersionName ==~ /1\.0-ci\.[0-9]+-[a-f0-9]{12}/))) {
+    throw new GradleException('Invalid CI Android version')
+}
+
 android {
     namespace = "com.valryde.commuter"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +18,8 @@ android {
         applicationId "com.valryde.commuter"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode (ciVersionCode == null ? 1 : ciVersionCode.toInteger())
+        versionName (ciVersionName == null ? "1.0" : ciVersionName)
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

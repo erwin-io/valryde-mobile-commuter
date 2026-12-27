@@ -89,6 +89,7 @@ export class TransitMapComponent {
   readonly routeCode = input('');
   readonly selectedVehicleId = input<string | null>(null);
   readonly vehicleSelected = output<string>();
+  readonly markerEstimates = output<string[]>();
   readonly routeLine = input<RouteLine | null>(null);
   readonly routeLines = input<RouteLine[]>([]);
   readonly routeRevalidating = input(false);
@@ -112,6 +113,8 @@ export class TransitMapComponent {
   private readonly motion = new VehicleMotion();
   private animationFrame?: number;
   private lastVehicleRender = -Infinity;
+  private estimateIds = new Set<string>();
+  private readonly reduceVehicleMotion = signal(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
   private map?: MapLike;
   private fittedRouteKey?: string;
   private fittedRouteRequest = 0;
@@ -119,6 +122,10 @@ export class TransitMapComponent {
 
   constructor() {
     const destroyRef = inject(DestroyRef);
+    const motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const changeMotion = (event: MediaQueryListEvent) => this.reduceVehicleMotion.set(event.matches);
+    motionPreference?.addEventListener?.('change', changeMotion);
+    destroyRef.onDestroy(() => motionPreference?.removeEventListener?.('change', changeMotion));
     afterNextRender(() => {
       this.init();
       const observer = new ResizeObserver(() => {
@@ -147,9 +154,10 @@ export class TransitMapComponent {
       if (this.state() !== 'ready') return;
       this.cancelVehicleAnimation();
       const now = performance.now();
-      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+      const reduceMotion = this.reduceVehicleMotion();
       if (!active) {
         this.motion.clear();
+        this.publishEstimates([]);
         this.map?.getSource<GeoJSONSource>(VEHICLE_SOURCE)?.setData(emptyCollection());
         return;
       }
@@ -279,14 +287,14 @@ export class TransitMapComponent {
         'symbol-sort-key': ['case', ['get', 'selected'], 1, 0],
       };
       const vehicleOpacity: NonNullable<SymbolLayerSpecification['paint']>['icon-opacity'] =
-        ['match', ['get', 'tier'], 'estimated', 0.65, 'snapshot', 0.85, 'reconnecting', 0.85, 1];
+        ['match', ['get', 'tier'], 'estimated', 0.65, 'prediction', 0.72, 'snapshot', 0.85, 'reconnecting', 0.85, 1];
       map.addLayer({
         id: VEHICLE_SOURCE, source: VEHICLE_SOURCE, type: 'symbol',
         layout: { ...vehicleLayout, 'icon-image': 'valryde-jeepney' },
         paint: {
           'icon-color': ['get', 'color'],
           'icon-opacity': vehicleOpacity,
-          'icon-halo-color': ['case', ['get', 'selected'], '#FFFFFF', ['match', ['get', 'tier'], 'estimated', '#B8C7D2', 'snapshot', '#7BB2FF', 'reconnecting', '#7BB2FF', '#FFFFFF']],
+          'icon-halo-color': ['case', ['get', 'selected'], '#FFFFFF', ['match', ['get', 'tier'], 'estimated', '#B8C7D2', 'prediction', '#C28A25', 'snapshot', '#7BB2FF', 'reconnecting', '#7BB2FF', '#FFFFFF']],
           'icon-halo-width': ['case', ['get', 'selected'], 3, 1.8],
         },
       });
@@ -424,24 +432,36 @@ export class TransitMapComponent {
     this.map.fitBounds(lineBounds(lines.length ? lines.flatMap(route => route.coordinates) : line!.coordinates), { padding, maxZoom: 16, duration: 0 });
   }
 
+  private publishEstimates(ids: string[]): void {
+    if (ids.length === this.estimateIds.size && ids.every(id => this.estimateIds.has(id))) return;
+    this.estimateIds = new Set(ids);
+    // Angular UI changes only when a marker enters/exits an estimated state,
+    // not on each frame; the actual GPS data remains the authoritative row.
+    this.zone.run(() => this.markerEstimates.emit(ids));
+  }
+
   private renderVehicles(routeCode: string, selected: string | null, now: number, force = false): void {
+    if (!this.active()) { this.animationFrame = undefined; return; }
+    // A single foreground tick; skip the entire sampling/render pass between
+    // updates (~30fps), not merely the GeoJSON transfer.
+    if (!force && now - this.lastVehicleRender < 32) {
+      this.animationFrame = window.requestAnimationFrame(next => this.renderVehicles(routeCode, selected, next));
+      return;
+    }
     const sample = this.motion.sample(now);
-    // Bound GeoJSON transfers to ~30 fps while moving. The final exact measured
-    // endpoint and fresh input/state changes are always rendered.
-    if (force || !sample.moving || now - this.lastVehicleRender >= 32) {
-      this.lastVehicleRender = now;
-      this.map?.getSource<GeoJSONSource>(VEHICLE_SOURCE)?.setData({
-      type: 'FeatureCollection', features: sample.vehicles.map(({ row, position, heading }) => ({
+    this.lastVehicleRender = now;
+    this.publishEstimates(sample.vehicles.filter(vehicle => vehicle.predicted).map(vehicle => vehicle.row.jeepneyId));
+    this.map?.getSource<GeoJSONSource>(VEHICLE_SOURCE)?.setData({
+      type: 'FeatureCollection', features: sample.vehicles.map(({ row, position, heading, predicted }) => ({
         type: 'Feature',
         properties: {
-          jeepneyId: row.jeepneyId, tier: row.tier, color: row.colorHex ?? '#5E6B65',
-          selected: row.jeepneyId === selected, label: routeCode, heading,
+          jeepneyId: row.jeepneyId, tier: predicted ? 'prediction' : row.tier, color: row.colorHex ?? '#5E6B65',
+          selected: row.jeepneyId === selected, label: predicted ? routeCode + ' · est.' : routeCode, heading,
         },
         geometry: { type: 'Point', coordinates: position },
       })),
-      });
-    }
-    if (sample.moving && this.active()) {
+    });
+    if (sample.moving) {
       this.animationFrame = window.requestAnimationFrame(next => this.renderVehicles(routeCode, selected, next));
     } else this.animationFrame = undefined;
   }
@@ -454,6 +474,7 @@ export class TransitMapComponent {
   private dispose(): void {
     this.cancelVehicleAnimation();
     this.motion.clear();
+    this.estimateIds.clear();
     this.map?.remove();
     this.map = undefined;
   }

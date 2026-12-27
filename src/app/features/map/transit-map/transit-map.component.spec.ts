@@ -178,6 +178,45 @@ describe('TransitMapComponent', () => {
     expect(maps[0].data['valryde-adaptive-vehicles'].features).toEqual([]);
   });
 
+  it('renders a labeled estimated point on one shared tick, stops on reduced motion and clears on hiding', async () => {
+    let preferenceChange: ((event: MediaQueryListEvent) => void) | undefined;
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false, addEventListener: (_type: string, callback: (event: MediaQueryListEvent) => void) => { preferenceChange = callback; },
+      removeEventListener: () => undefined,
+    }));
+    const fixture = await render();
+    maps[0].emit('load');
+    await fixture.whenStable();
+    let frame: FrameRequestCallback | undefined;
+    const request = vi.spyOn(window,'requestAnimationFrame').mockImplementation(callback => { frame=callback; return 7; });
+    const cancel = vi.spyOn(window,'cancelAnimationFrame').mockImplementation(() => undefined);
+    try {
+      const estimates = vi.fn();
+      fixture.componentInstance.markerEstimates.subscribe(estimates);
+      fixture.componentRef.setInput('routeCode','01K');
+      fixture.componentRef.setInput('routeLines',[{id:'direction',coordinates:[[123.89,10.31],[123.93,10.31]],revision:'one',color:'#123456'}]);
+      const position={latitude:10.31,longitude:123.91,heading:90,fixTime:'2026-12-23T00:00:00Z',speedKph:36};
+      fixture.componentRef.setInput('vehicles',[{jeepneyId:'near',directionId:'direction',routeId:'route',routeCompliance:'ON_ROUTE',
+        availableUntil:'2026-12-23T00:00:30Z',tier:'live',position,predictionUntilMs:performance.now()+9000}]);
+      await fixture.whenStable();
+      expect(frame).toBeDefined();
+      frame!(performance.now()+800);
+      expect(maps[0].data['valryde-adaptive-vehicles'].features[0]).toMatchObject({properties:{tier:'prediction',label:'01K · est.'}});
+      expect(estimates).toHaveBeenCalledWith(['near']);
+      preferenceChange!({matches:true} as MediaQueryListEvent);
+      await fixture.whenStable();
+      expect(maps[0].data['valryde-adaptive-vehicles'].features[0]).toMatchObject({properties:{tier:'live'},geometry:{coordinates:[123.91,10.31]}});
+      expect(estimates).toHaveBeenLastCalledWith([]);
+      fixture.componentRef.setInput('active',false);
+      await fixture.whenStable();
+      expect(maps[0].data['valryde-adaptive-vehicles'].features).toEqual([]);
+      expect(cancel).toHaveBeenCalled();
+    } finally {
+      request.mockRestore();cancel.mockRestore();vi.unstubAllGlobals();
+      fixture.destroy();
+    }
+  });
+
   it('renders registered color and route code and emits only the selected authorized marker', async () => {
     const fixture = await render();
     maps[0].emit('load');

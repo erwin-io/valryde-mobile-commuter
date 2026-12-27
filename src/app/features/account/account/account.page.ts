@@ -1,4 +1,4 @@
-import { Component, inject, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, InjectionToken, inject, signal, viewChild } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { IonAlert } from '@ionic/angular/ion-alert';
@@ -16,12 +16,20 @@ import { IonNote } from '@ionic/angular/ion-note';
 import { IonSpinner } from '@ionic/angular/ion-spinner';
 import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
+import { App, type AppInfo } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { firstValueFrom } from 'rxjs';
 import { AuthApiService } from '../../../core/auth/auth-api.service';
 import { authErrorMessage } from '../../../core/auth/auth-errors';
 import { SessionService } from '../../../core/auth/session.service';
 import { StatePanelComponent } from '../../../shared/state-panel/state-panel.component';
 import { displayNameValidators, trimmed } from '../auth-form';
+
+// Local native metadata only; browser sessions do not pretend to be an Android build.
+export const ACCOUNT_BUILD_INFO = new InjectionToken<() => Promise<AppInfo | null>>('Account build info', {
+  providedIn: 'root',
+  factory: () => async () => Capacitor.isNativePlatform() ? App.getInfo() : null,
+});
 
 @Component({
   selector: 'app-account-page',
@@ -51,6 +59,15 @@ import { displayNameValidators, trimmed } from '../auth-form';
 export class AccountPage {
   protected readonly session = inject(SessionService);
   private readonly api = inject(AuthApiService);
+  private readonly readBuildInfo = inject(ACCOUNT_BUILD_INFO);
+  private readonly destroyRef = inject(DestroyRef);
+  protected readonly nativeBuild = signal<AppInfo | null>(null);
+
+  constructor() {
+    void this.readBuildInfo().then(info => {
+      if (!this.destroyRef.destroyed && info?.version && info.build) this.nativeBuild.set(info);
+    }).catch(() => { /* Metadata is optional and must never block Account. */ });
+  }
 
   readonly name = new FormControl('', { nonNullable: true, validators: displayNameValidators });
   // [formGroup] makes Angular own the submit; a bare <form> would do a native GET and reload the app.

@@ -15,10 +15,11 @@
         [routeCode]="routeCode()"
         [selectedVehicleId]="selectedVehicleId()"
         [bottomInset]="sheetInset()"
-        [active]="active()"
+        [active]="active() && foreground()"
         [perspective]="perspective()"
         (userPanned)="stopFollowing()"
         (vehicleSelected)="selectVehicle($event)"
+        (markerEstimates)="markerEstimateChange($event)"
       />
       <div class="map-search" #mapSearch>
         <ion-button expand="block" color="light" [attr.aria-label]="signedIn() ? 'Search transit code or place' : 'Search transit routes'" (click)="openSearch()">
@@ -111,6 +112,9 @@
                   </div>
                 } @else {
                   <ion-note role="status">{{ trackingMessage() }}</ion-note>
+                }
+                @if (hasPredictedMarkers()) {
+                  <ion-note>Estimated markers use recent measured speed and route geometry for up to 10 seconds. Actual GPS fix times remain unchanged.</ion-note>
                 }
                 @if (selectedVehicle(); as selected) {
                   <article class="selected-details" aria-label="Selected jeepney">

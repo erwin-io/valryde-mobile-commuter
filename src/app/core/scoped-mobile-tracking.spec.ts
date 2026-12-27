@@ -37,6 +37,19 @@ describe('scoped REST tracking', () => {
       expect(()=>decodeSnapshot({...payload,scope,vehicles:[invalid]},'route',id)).toThrow();
     }
   });
+  it('passes optional finite measured speed only for authorized route scope, preserving zero', () => {
+    const scope={kind:'route',id};
+    for (const speed of [0,1.5,36,300]) {
+      const row={...v,routeId:id,position:{...position,speedKph:speed}};
+      expect(decodeSnapshot({...payload,scope,vehicles:[row]},'route',id).vehicles[0]?.position.speedKph).toBe(speed);
+    }
+    for (const speed of [undefined,null,-1,301,'36',NaN,Infinity]) {
+      const row={...v,routeId:id,position:{...position,speedKph:speed}};
+      expect(decodeSnapshot({...payload,scope,vehicles:[row]},'route',id).vehicles[0]?.position.speedKph).toBeUndefined();
+    }
+    expect(decodeSnapshot({...payload,vehicles:[{...v,position:{...position,speedKph:36}}]},'route-direction',id).vehicles[0]?.position.speedKph).toBeUndefined();
+  });
+
   it('clears expired positions locally and stops polling permanently after permission loss', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'performance'] });
     const seen: TrackingView[] = [];
