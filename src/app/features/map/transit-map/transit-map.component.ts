@@ -92,6 +92,8 @@ export class TransitMapComponent {
   readonly routeLine = input<RouteLine | null>(null);
   readonly routeLines = input<RouteLine[]>([]);
   readonly routeRevalidating = input(false);
+  /** Explicit user request to return the camera to the selected route. */
+  readonly routeFitRequest = input(0);
   readonly selectedPlace = input<MapPlace | null>(null);
   /** Pixels hidden by overlays at the bottom (e.g. a sheet), used when fitting a route. */
   readonly bottomInset = input(0);
@@ -112,6 +114,7 @@ export class TransitMapComponent {
   private lastVehicleRender = -Infinity;
   private map?: MapLike;
   private fittedRouteKey?: string;
+  private fittedRouteRequest = 0;
   private fittedPlace?: MapPlace;
 
   constructor() {
@@ -164,6 +167,11 @@ export class TransitMapComponent {
       const line = this.routeLine();
       this.routeLines();
       this.routeRevalidating();
+      const request = this.routeFitRequest();
+      if (request !== this.fittedRouteRequest) {
+        this.fittedRouteRequest = request;
+        this.fittedRouteKey = undefined;
+      }
       if (this.state() === 'ready') this.renderRoute(line);
     });
 

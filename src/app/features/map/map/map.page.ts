@@ -106,6 +106,7 @@ export class MapPage {
   readonly adaptive = signal<AdaptiveTrackingView>({ status: 'connecting', vehicles: [] });
   readonly enablingNearby = signal(false);
   readonly selectedVehicleId = signal<string | null>(null);
+  protected readonly routeFitRequest = signal(0);
   private readonly routeModal = viewChild(IonModal);
   private readonly mapSheet = viewChild('mapSheet', { read: ElementRef<HTMLElement> });
   private readonly mapControls = viewChild('mapControls', { read: ElementRef<HTMLElement> });
@@ -169,7 +170,7 @@ export class MapPage {
     const count = this.mapVehicles().length;
     const live = this.adaptive().status === 'available';
     if (this.viewAvailable()) {
-      if (!count) return this.shareNearby() ? 'No current jeepneys within range.' : 'No current jeepneys on this route.';
+      if (!count) return this.shareNearby() ? 'No current jeepneys within 5 km. Choose Entire route to see farther vehicles.' : 'No current jeepneys on this route.';
       return live ? 'Map updates live. Tap a jeepney or choose one below.' :
         (this.shareNearby() ? 'Live connection interrupted; automatically refreshing recent nearby GPS.' : (this.config.trackingPreviewWsEndpoint ? 'Live connection interrupted; automatically refreshing recent GPS.' : 'Automatically refreshing recent GPS for this route.'));
     }
@@ -187,6 +188,8 @@ export class MapPage {
   private locateRequest = 0;
   private watchGeneration = 0;
   private sharingUserId: string | null = null;
+  private nearbyIntent = 0;
+  private nearbyLocateRequest?: number;
 
   protected readonly tracking = signal<TrackingView | null>(null);
 
@@ -265,50 +268,95 @@ export class MapPage {
     addIcons({ closeOutline, layersOutline, locateOutline, navigate, searchOutline, chevronForwardOutline, mapOutline, busOutline });
     inject(DestroyRef).onDestroy(() => {
       this.locateRequest++;
+      this.nearbyIntent++;
       this.shareNearby.set(false);
       this.stopFollowing();
       this.nearbyRequest?.unsubscribe();
     });
     // ?route=<id>&direction=<id> keeps the selection deep-linkable and back-navigable.
+    let selectedRouteId: string | null = null;
     inject(ActivatedRoute)
       .queryParamMap.pipe(takeUntilDestroyed())
       .subscribe((params) => {
+        const routeId = params.get('route');
+        // Proximity is an explicit filter for this route visit, never a global
+        // preference. A new route (including a search/deep link) starts unfiltered.
+        if (selectedRouteId !== routeId) {
+          this.revokeNearby();
+          selectedRouteId = routeId;
+        }
         // Fitting a selected route and following the user would fight over the camera.
-        if (params.get('route')) this.stopFollowing();
-        this.selection.select(params.get('route'), params.get('direction'));
-        if (params.get('route')) this.selectedPlace.set(null);
+        if (routeId) this.stopFollowing();
+        this.selection.select(routeId, params.get('direction'));
+        if (routeId) this.selectedPlace.set(null);
         else this.consumePlace();
-        if (!params.get('route') && this.nearbyState() === 'idle') this.loadNearby();
-        if (params.get('route') && this.sheetFraction() < 0.36) this.changeSheet(0.36);
+        if (!routeId && this.nearbyState() === 'idle') this.loadNearby();
+        if (routeId && this.sheetFraction() < 0.36) this.changeSheet(0.36);
       });
   }
 
   private revokeNearby(): void {
+    const wasSharing = this.shareNearby();
+    this.nearbyIntent++;
+    // Cancel an outstanding permission/location operation without interrupting
+    // an unrelated recenter request or an already active All-route stream.
+    if (this.nearbyLocateRequest !== undefined && this.nearbyLocateRequest === this.locateRequest) {
+      this.locateRequest++;
+      this.locating.set(false);
+    }
+    this.nearbyLocateRequest = undefined;
+    this.enablingNearby.set(false);
     this.shareNearby.set(false);
     this.sharingUserId = null;
-    this.adaptive.set({ status: 'connecting', vehicles: [] });
+    if (wasSharing) this.adaptive.set({ status: 'connecting', vehicles: [] });
     if (!this.following()) this.stopFollowing();
   }
 
-  async toggleNearby(): Promise<void> {
-    if (this.shareNearby()) { this.revokeNearby(); return; }
-    if (this.enablingNearby() || !this.signedIn() || !this.active() || !this.foreground() || !this.currentRoute() || !this.trackingRouteId()) return;
+  showAllRoute(): void {
+    const wasSharing = this.shareNearby();
+    if (wasSharing || this.enablingNearby()) this.revokeNearby();
+    if (wasSharing) {
+      // Nearby may have centered the map on a distant user. Return to the
+      // selected route's official geometry, not a predicted vehicle location.
+      this.stopFollowing();
+      if (this.sheetFraction() > 0.36) this.changeSheet(0.36);
+      this.routeFitRequest.update(value => value + 1);
+    }
+  }
+
+  async enableNearby(): Promise<void> {
+    const routeId = this.trackingRouteId();
+    if (this.shareNearby() || this.enablingNearby() || !this.signedIn() || !this.active() ||
+        !this.foreground() || !this.currentRoute() || !routeId || !this.config.trackingPreviewWsEndpoint) return;
+    const intent = ++this.nearbyIntent;
+    const userId = this.session?.user()?.id;
+    const sessionGeneration = this.session?.sessionGeneration();
+    const current = () => this.nearbyIntent === intent && this.signedIn() && this.active() &&
+      this.foreground() && this.currentRoute() && this.trackingRouteId() === routeId &&
+      this.session?.user()?.id === userId && this.session?.sessionGeneration() === sessionGeneration;
     this.enablingNearby.set(true);
     try {
-      const userId = this.session?.user()?.id;
       const alert = await this.alerts.create({
-        header: 'Enable nearby live tracking?',
-        message: 'While this map is open, your current foreground location is sent securely to VALRYDE to find nearby jeepneys. It is not shared with riders. You can stop this at any time.',
+        header: 'Show only nearby jeepneys?',
+        message: 'Nearby only limits this selected route to vehicles within 5 km. Your current foreground location is sent securely to VALRYDE, not shared with riders. Entire route needs no location permission and is always available.',
         buttons: [{ text: 'Not now', role: 'cancel' }, { text: 'Enable', role: 'confirm' }],
       });
+      if (!current()) return;
       await alert.present();
-      if ((await alert.onDidDismiss()).role !== 'confirm' || !this.active() || !this.foreground() || !this.trackingRouteId() || this.session?.user()?.id !== userId) return;
+      if ((await alert.onDidDismiss()).role !== 'confirm' || !current()) return;
       const request = ++this.locateRequest;
-      if (!(await this.showMyLocation(request)) || !this.active() || !this.foreground() || !this.trackingRouteId() || this.session?.user()?.id !== userId) return;
+      this.nearbyLocateRequest = request;
+      if (!(await this.showMyLocation(request)) || request !== this.locateRequest || !current()) return;
+      this.nearbyLocateRequest = undefined;
       this.sharingUserId = userId ?? null;
       this.shareNearby.set(true);
       if (!this.stopWatch) await this.startFollowing(this.following());
-    } finally { this.enablingNearby.set(false); }
+    } finally {
+      if (this.nearbyIntent === intent) {
+        this.nearbyLocateRequest = undefined;
+        this.enablingNearby.set(false);
+      }
+    }
   }
 
   protected showMoreVehicles(): void { this.listLimit.update(limit => limit + 25); }

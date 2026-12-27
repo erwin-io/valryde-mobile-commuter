@@ -240,6 +240,14 @@ describe('TransitMapComponent', () => {
     fixture.componentRef.setInput('routeLine', { ...line });
     await fixture.whenStable();
     expect(maps[0].fitBounds).toHaveBeenCalledOnce();
+
+    // Only the explicit All-route action may refit an unchanged route.
+    fixture.componentRef.setInput('routeFitRequest', 1);
+    await fixture.whenStable();
+    expect(maps[0].fitBounds).toHaveBeenCalledTimes(2);
+    fixture.componentRef.setInput('routeLine', { ...line });
+    await fixture.whenStable();
+    expect(maps[0].fitBounds).toHaveBeenCalledTimes(2);
   });
 
   it('hides the route during revalidation, fits a changed same-ID revision once, and preserves pan for unchanged revision', async () => {

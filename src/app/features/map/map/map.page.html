@@ -9,6 +9,7 @@
         [routeLine]="selection.line()"
         [routeLines]="selection.lines()"
         [routeRevalidating]="selection.revalidating()"
+        [routeFitRequest]="routeFitRequest()"
         [selectedPlace]="selectedPlace()"
         [vehicles]="mapVehicles()"
         [routeCode]="routeCode()"
@@ -90,13 +91,17 @@
                   }
                 </div>
                 @if (config.trackingPreviewWsEndpoint) {
-                  <ion-button expand="block" [fill]="shareNearby() ? 'clear' : 'outline'" [disabled]="locating() || enablingNearby()" (click)="toggleNearby()">
-                    <ion-icon slot="start" name="locate-outline" aria-hidden="true" />
-                    @if (enablingNearby()) { <ion-spinner name="crescent" aria-hidden="true" /> }
-                    {{ shareNearby() ? 'Stop sharing nearby location' : 'Enable nearby live tracking' }}
-                  </ion-button>
+                  <div class="tracking-mode" role="group" aria-label="Jeepney visibility on this route">
+                    <ion-button expand="block" [fill]="shareNearby() ? 'outline' : 'solid'" [attr.aria-pressed]="!shareNearby()" (click)="showAllRoute()">Entire route</ion-button>
+                    <ion-button expand="block" [fill]="shareNearby() ? 'solid' : 'outline'" [attr.aria-pressed]="shareNearby()" [disabled]="locating() || enablingNearby()" (click)="enableNearby()">
+                      @if (enablingNearby()) { <ion-spinner name="crescent" aria-hidden="true" /> }
+                      Nearby only
+                    </ion-button>
+                  </div>
                   @if (shareNearby()) {
-                    <ion-note>Live GPS within range; estimated samples farther away. Vehicles beyond 5 km are hidden.</ion-note>
+                    <ion-note>Only this route within 5 km of you. Live GPS nearby; estimated samples farther away. Choose Entire route to stop sharing.</ion-note>
+                  } @else {
+                    <ion-note>Showing the entire selected route, regardless of distance. No location permission needed.</ion-note>
                   }
                 }
                 @if (viewAvailable() && mapVehicles().length === 0) {

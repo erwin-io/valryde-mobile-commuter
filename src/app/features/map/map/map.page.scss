@@ -64,6 +64,8 @@ ion-fab-button { width: 46px; height: 46px; --box-shadow: 0 2px 10px #17211d26; 
 .tracking-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .tracking-title h2 { margin: 0; font-size: 17px; font-weight: 650; }
 .tracking-card ion-note { display: block; padding-block: 8px; color: var(--valryde-muted); }
+.tracking-mode { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tracking-mode ion-button { margin-inline: 0; }
 .tracking-card ion-button { min-height: 44px; text-transform: none; }
 .tracking-card ion-list { background: transparent; }
 .selected-details { border-radius: 14px; padding: 10px; background: var(--valryde-background); }

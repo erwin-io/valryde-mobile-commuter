@@ -1,9 +1,11 @@
-import { Component, input, output } from '@angular/core';
+import { Component, input, output, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { Router, provideRouter } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { AlertController } from '@ionic/angular/alert-controller';
-import { of } from 'rxjs';
+import { BehaviorSubject, of } from 'rxjs';
+import { SessionService } from '../../../core/auth/session.service';
+import { TransitRoutesService, type TransitRoute } from '../../routes/transit-routes.service';
 import type { SelectedPlace } from '../../routes/place-selection';
 import { TransitNavigationIntentService } from '../../routes/transit-navigation-intent.service';
 import { TransitExploreService } from '../../routes/transit-explore.service';
@@ -27,6 +29,7 @@ class FakeTransitMap {
   readonly routeLine = input<unknown>(null);
   readonly routeLines = input<unknown>([]);
   readonly routeRevalidating = input(false);
+  readonly routeFitRequest = input(0);
   readonly selectedPlace = input<unknown>(null);
   viewport = vi.fn(() => ({ west:123.8,south:10.2,east:123.95,north:10.4 }));
   readonly bottomInset = input(0);
@@ -37,7 +40,7 @@ class FakeTransitMap {
 }
 
 describe('MapPage recenter', () => {
-  async function setup(opts: { granted: boolean; result: LocationResult; alertRole?: string }) {
+  async function setup(opts: { granted: boolean; result: LocationResult; alertRole?: string; signedIn?: boolean }) {
     const watcher: {
       onPosition?: (p: [number, number]) => void;
       onError?: (r: LocationResult) => void;
@@ -63,9 +66,24 @@ describe('MapPage recenter', () => {
     const explore = { explore: vi.fn(() => of({ routes: [], pagination: { page: 1, pageSize: 6, total: 0,totalPages: 0 } })) };
     const continuation = { requestSignIn: vi.fn(), take: vi.fn() };
     const navigationIntent = { takePlace: vi.fn<() => SelectedPlace | null>(() => null), explore: vi.fn() };
+    const query = new BehaviorSubject(convertToParamMap({}));
+    const now = new Date().toISOString();
+    const makeRoute = (id: string): TransitRoute => ({
+      id, routeCode: id, publicName: id, description: null, routeColorHex: '#124578',
+      status: 'ACTIVE', createdAt: now, updatedAt: now, directions: [{
+        id: id + '-direction', routeId: id, directionLabel: 'Outbound', originName: 'Parkmall', destinationName: 'Urgello',
+        geometry: { type: 'LineString', coordinates: [[123.93,10.32],[123.89,10.30]] }, corridorM: 100,
+        status: 'ACTIVE', createdAt: now, updatedAt: now,
+      }],
+    });
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
+        { provide: ActivatedRoute, useValue: { queryParamMap: query } },
+        ...(opts.signedIn ? [
+          { provide: SessionService, useValue: { status: signal('signed-in'), user: signal({ id: 'commuter-1', roles: ['COMMUTER'] }), sessionGeneration: () => 1, validAccessToken: vi.fn().mockResolvedValue(null) } },
+          { provide: TransitRoutesService, useValue: { get: (id: string) => of(makeRoute(id)) } },
+        ] : []),
         { provide: TransitExploreService, useValue: explore },
         { provide: AuthContinuationService, useValue: continuation },
         { provide: TransitNavigationIntentService, useValue: navigationIntent },
@@ -74,7 +92,7 @@ describe('MapPage recenter', () => {
         { provide: ToastController, useValue: toasts },
         {
           provide: APP_CONFIG,
-          useValue: { apiBaseUrl: '/api', mapStyleUrl: 'https://example.test/style.json', defaultCenter: [121, 14.6], defaultZoom: 11 },
+          useValue: { apiBaseUrl: '/api', mapStyleUrl: 'https://example.test/style.json', defaultCenter: [121, 14.6], defaultZoom: 11, ...(opts.signedIn ? { trackingPreviewWsEndpoint: 'wss://example.test/api/ws' } : {}) },
         },
       ],
     });
@@ -87,8 +105,81 @@ describe('MapPage recenter', () => {
     await fixture.whenStable();
     location.locate.mockClear();
     const map = () => fixture.debugElement.query(By.directive(FakeTransitMap)).componentInstance as FakeTransitMap;
-    return { fixture, page: fixture.componentInstance, location, alerts, toasts, watcher, map, explore, continuation, navigationIntent };
+    return { fixture, page: fixture.componentInstance, location, alerts, toasts, watcher, map, explore, continuation, navigationIntent, query };
   }
+
+  it('opens routes with Entire route selected even when location permission is denied or absent', async () => {
+    const { fixture, page, query, location, alerts } = await setup({ signedIn: true, granted: false, result: { kind: 'denied' }, alertRole: 'confirm' });
+    query.next(convertToParamMap({ route: 'route-a' }));
+    await fixture.whenStable();
+    expect(page.shareNearby()).toBe(false);
+    expect(location.locate).not.toHaveBeenCalled();
+    expect(location.watch).not.toHaveBeenCalled();
+    const all = page.adaptive();
+    page.showAllRoute();
+    expect(page.adaptive()).toBe(all); // selecting the default does not restart the stream
+    await page.enableNearby();
+    expect(alerts.create).toHaveBeenCalledOnce();
+    expect(location.locate).toHaveBeenCalledOnce();
+    expect(page.shareNearby()).toBe(false);
+    expect(location.watch).not.toHaveBeenCalled();
+  });
+
+  it('resets Nearby only on a new route, but not on a same-route direction change', async () => {
+    const { fixture, page, query, location, watcher, map } = await setup({ signedIn: true, granted: true, result: { kind: 'located', position: [121,14.6] }, alertRole: 'confirm' });
+    query.next(convertToParamMap({ route: 'route-a' }));
+    await fixture.whenStable();
+    await page.enableNearby();
+    expect(page.shareNearby()).toBe(true);
+    expect(location.watch).toHaveBeenCalledOnce();
+    page.showAllRoute();
+    await fixture.whenStable();
+    expect(map().routeFitRequest()).toBe(1);
+    await page.enableNearby();
+    query.next(convertToParamMap({ route: 'route-a', direction: 'route-a-direction' }));
+    expect(page.shareNearby()).toBe(true);
+    query.next(convertToParamMap({ route: 'route-b' }));
+    expect(page.shareNearby()).toBe(false);
+    expect(page.enablingNearby()).toBe(false);
+    expect(watcher.stop).toHaveBeenCalledTimes(2);
+    expect(location.locate).toHaveBeenCalledTimes(2);
+    await fixture.whenStable();
+  });
+
+  it('ignores a pending nearby confirmation after route selection changes', async () => {
+    const { fixture, page, query, alerts, location } = await setup({ signedIn: true, granted: true, result: { kind: 'located', position: [121,14.6] } });
+    query.next(convertToParamMap({ route: 'route-a' }));
+    await fixture.whenStable();
+    let complete!: (value: { role: string }) => void;
+    const presented = vi.fn();
+    alerts.create.mockResolvedValueOnce({ present: presented, onDidDismiss: () => new Promise(resolve => { complete = resolve; }) } as unknown as Awaited<ReturnType<typeof alerts.create>>);
+    const enabling = page.enableNearby();
+    await vi.waitFor(() => expect(complete).toBeDefined());
+    query.next(convertToParamMap({ route: 'route-b' }));
+    complete({ role: 'confirm' });
+    await enabling;
+    expect(page.shareNearby()).toBe(false);
+    expect(page.enablingNearby()).toBe(false);
+    expect(location.locate).not.toHaveBeenCalled();
+    expect(location.watch).not.toHaveBeenCalled();
+  });
+
+  it('ignores a delayed location result after Entire route is selected while enabling Nearby', async () => {
+    const { fixture, page, query, location } = await setup({ signedIn: true, granted: true, result: { kind: 'located', position: [121,14.6] }, alertRole: 'confirm' });
+    query.next(convertToParamMap({ route: 'route-a' }));
+    await fixture.whenStable();
+    let complete!: (value: LocationResult) => void;
+    location.locate.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    const enabling = page.enableNearby();
+    await vi.waitFor(() => expect(complete).toBeDefined());
+    page.showAllRoute();
+    complete({ kind: 'located', position: [121,14.6] });
+    await enabling;
+    expect(page.shareNearby()).toBe(false);
+    expect(page.enablingNearby()).toBe(false);
+    expect(page.userLocation()).toBeNull();
+    expect(location.watch).not.toHaveBeenCalled();
+  });
 
   it('explains before prompting and does not locate when the user declines', async () => {
     const { page, location, alerts } = await setup({
