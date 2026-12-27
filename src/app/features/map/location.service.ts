@@ -6,7 +6,7 @@ export type LngLat = [number, number];
 export type LocationResult =
   | { kind: 'located'; position: LngLat }
   | { kind: 'denied' }
-  | { kind: 'unavailable' };
+  | { kind: 'unavailable'; reason?: 'disabled' | 'timeout' | 'provider' };
 
 export const GEOLOCATION = new InjectionToken<
   Pick<typeof Geolocation, 'getCurrentPosition' | 'checkPermissions' | 'watchPosition' | 'clearWatch'>
@@ -18,27 +18,40 @@ export class LocationService {
   private readonly geolocation = inject(GEOLOCATION);
 
   async isGranted(): Promise<boolean> {
+    const permissions = await this.readPermissions();
+    return permissions?.location === 'granted' || permissions?.coarseLocation === 'granted';
+  }
+
+  /** A user-initiated fix can request precise location, but must respect an approximate-only grant. */
+  async locate(): Promise<LocationResult> {
+    const permissions = await this.readPermissions();
+    const highAccuracy = !(permissions?.coarseLocation === 'granted' && permissions.location !== 'granted');
     try {
-      return (await this.geolocation.checkPermissions()).location === 'granted';
-    } catch {
-      // Throws when system location services are disabled.
-      return false;
+      return await this.acquire(highAccuracy, 20_000);
+    } catch (error) {
+      const failure = await this.classifyError(error);
+      // A single lower-power fallback can recover from a slow GPS cold start. Never retry a refusal
+      // or disabled provider, and never start another permission prompt after a failed request.
+      if (highAccuracy && failure.kind === 'unavailable' &&
+        failure.reason === 'timeout' && await this.isGranted()) {
+        try {
+          return await this.acquire(false, 10_000);
+        } catch (fallbackError) {
+          return this.classifyError(fallbackError);
+        }
+      }
+      return failure;
     }
   }
 
-  /** Prompts for permission when needed (native plugin and browser both do this on request). */
-  async locate(): Promise<LocationResult> {
-    try {
-      const { coords } = await this.geolocation.getCurrentPosition({
-        enableHighAccuracy: false,
-        timeout: 10_000,
-        maximumAge: 60_000,
-      });
-      const position = validPosition(coords.longitude, coords.latitude);
-      return position ? { kind: 'located', position } : { kind: 'unavailable' };
-    } catch {
-      return (await this.isDenied()) ? { kind: 'denied' } : { kind: 'unavailable' };
-    }
+  private async acquire(enableHighAccuracy: boolean, timeout: number): Promise<LocationResult> {
+    const { coords } = await this.geolocation.getCurrentPosition({
+      enableHighAccuracy,
+      timeout,
+      maximumAge: 60_000,
+    });
+    const position = validPosition(coords.longitude, coords.latitude);
+    return position ? { kind: 'located', position } : { kind: 'unavailable' };
   }
 
   /**
@@ -63,7 +76,9 @@ export class LocationService {
       clear();
     };
     try {
-      id = await this.geolocation.watchPosition({ enableHighAccuracy: true, timeout: 15_000, maximumAge: 5_000 }, (position, error) => {
+      const permissions = await this.readPermissions();
+      const highAccuracy = !(permissions?.coarseLocation === 'granted' && permissions.location !== 'granted');
+      id = await this.geolocation.watchPosition({ enableHighAccuracy: highAccuracy, timeout: 20_000, maximumAge: 5_000 }, (position, error) => {
         if (stopped) return;
         if (position) {
           const coordinates = validPosition(position.coords.longitude, position.coords.latitude);
@@ -74,24 +89,51 @@ export class LocationService {
           }
         } else if (error) {
           stop();
-          void this.isDenied().then((denied) => onError(denied ? { kind: 'denied' } : { kind: 'unavailable' }));
+          void this.classifyError(error).then(onError);
         }
       });
       if (stopped) clear(); // stop() was called before the watch id arrived
-    } catch {
+    } catch (error) {
       stop();
-      onError((await this.isDenied()) ? { kind: 'denied' } : { kind: 'unavailable' });
+      onError(await this.classifyError(error));
     }
     return stop;
   }
 
-  private async isDenied(): Promise<boolean> {
+  private async readPermissions() {
     try {
-      return (await this.geolocation.checkPermissions()).location === 'denied';
+      return await this.geolocation.checkPermissions();
     } catch {
-      return false;
+      return undefined;
     }
   }
+
+  private async classifyError(error: unknown): Promise<LocationResult> {
+    const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+    if (code === 'OS-PLUG-GLOC-0007' || code === 'OS-PLUG-GLOC-0009' || code === 'OS-PLUG-GLOC-0017') {
+      return { kind: 'unavailable', reason: 'disabled' };
+    }
+    if (code === 'OS-PLUG-GLOC-0010' || code === 3) return { kind: 'unavailable', reason: 'timeout' };
+    if (code === 'OS-PLUG-GLOC-0003' || code === 1) return { kind: 'denied' };
+    const permissions = await this.readPermissions();
+    if (permissions?.location === 'denied' && permissions.coarseLocation !== 'granted') return { kind: 'denied' };
+    if (code === 'OS-PLUG-GLOC-0014' || code === 'OS-PLUG-GLOC-0015' || code === 'OS-PLUG-GLOC-0016') {
+      return { kind: 'unavailable', reason: 'provider' };
+    }
+    return { kind: 'unavailable' };
+  }
+
+}
+
+/** Shared, actionable copy for map, place picker and nearby discovery. */
+export function locationFailureMessage(result: LocationResult): string {
+  if (result.kind === 'denied') return 'Location permission was denied. Allow location for VALRYDE in your device settings.';
+  if (result.kind === 'unavailable') {
+    if (result.reason === 'disabled') return 'Turn on Location in your device settings and try again.';
+    if (result.reason === 'timeout') return 'Your phone could not get a location fix yet. Try again where GPS reception is better.';
+    if (result.reason === 'provider') return 'Check your device location settings and location accuracy, then try again.';
+  }
+  return 'Your location is unavailable. Check your device location settings and try again.';
 }
 
 function validPosition(longitude: number, latitude: number): LngLat | null {

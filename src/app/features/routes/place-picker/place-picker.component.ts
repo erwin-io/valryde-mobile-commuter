@@ -9,7 +9,7 @@ import { addIcons } from 'ionicons';
 import { locateOutline, location, locationOutline } from 'ionicons/icons';
 import { AttributionControl, Map as MapLibreMap, setWorkerUrl } from 'maplibre-gl';
 import { APP_CONFIG } from '../../../core/app-config';
-import { LngLat, LocationService } from '../../map/location.service';
+import { LngLat, LocationService, locationFailureMessage } from '../../map/location.service';
 import { SelectedPlace, isPhilippinePosition, pinPlace, validViewport } from '../place-selection';
 import { nearestRoadPin, RoadPin } from './road-pin';
 
@@ -165,7 +165,7 @@ export class PlacePickerComponent {
       this.previewPoint.set(null);
       this.centerOn(result.position);
     } else {
-      this.locationError.set(result.kind === 'denied' ? 'Location permission was denied.' : 'Your location is unavailable. Move the pin or search instead.');
+      this.locationError.set(locationFailureMessage(result) + ' Move the pin or search instead.');
       this.map?.triggerRepaint();
     }
   }

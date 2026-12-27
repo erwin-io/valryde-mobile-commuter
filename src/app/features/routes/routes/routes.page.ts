@@ -34,7 +34,7 @@ import { RouteCacheService, savedAtLabel } from '../route-cache.service';
 import { RouteListItemComponent } from '../route-list-item/route-list-item.component';
 import { ExploreCity, ExploreRoute, ExploreScope, TransitExploreService } from '../transit-explore.service';
 import { SessionService } from '../../../core/auth/session.service';
-import { LocationService } from '../../map/location.service';
+import { LocationService, locationFailureMessage } from '../../map/location.service';
 import { TransitNavigationIntentService } from '../transit-navigation-intent.service';
 import { JourneyDraftService, JourneyEndpoint } from '../journey-draft.service';
 import { PlaceAutocompleteService } from '../place-autocomplete.service';
@@ -314,7 +314,7 @@ export class RoutesPage {
     if (result.kind === 'located' && isPhilippinePosition(result.position)) {
       this.changeScope({ mode: 'nearby', lng: result.position[0], lat: result.position[1] });
     } else {
-      this.locationError.set('Location unavailable or not permitted. Choose a city or place instead.');
+      this.locationError.set(locationFailureMessage(result) + ' Choose a city or place instead.');
     }
   }
 

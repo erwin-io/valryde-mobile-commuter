@@ -218,6 +218,19 @@ describe('MapPage recenter', () => {
     );
   });
 
+  it('explains disabled device location without starting a watch or hiding the route', async () => {
+    const { page, location, toasts, fixture, query } = await setup({
+      granted: false, result: { kind: 'unavailable', reason: 'disabled' }, alertRole: 'confirm',
+    });
+    query.next(convertToParamMap({ route: 'route-a' }));
+    await fixture.whenStable();
+    await page.recenter();
+    expect(toasts.create).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Turn on Location') }));
+    expect(location.watch).not.toHaveBeenCalled();
+    expect(page.userLocation()).toBeNull();
+    expect(page.shareNearby()).toBe(false);
+  });
+
   it('skips the explanation when permission is already granted', async () => {
     const { page, alerts, location } = await setup({
       granted: true,

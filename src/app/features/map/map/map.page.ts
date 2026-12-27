@@ -36,7 +36,7 @@ import { closeOutline, layersOutline, locateOutline, navigate, searchOutline, ch
 import { APP_CONFIG } from '../../../core/app-config';
 import { RouteDetailComponent } from '../../routes/route-detail/route-detail.component';
 import { RouteSelectionService } from '../../routes/route-selection.service';
-import { LngLat, LocationService } from '../location.service';
+import { LngLat, LocationService, locationFailureMessage } from '../location.service';
 import { MapPlace, MapViewport, TransitMapComponent } from '../transit-map/transit-map.component';
 import { followSheetControls } from './sheet-controls-layout';
 import { fixLabel, headingLabel, mapSnapshot, sortVisibleVehicles, vehicleStatus, type MapVehicle } from '../../tracking/vehicle-map';
@@ -597,7 +597,7 @@ export class MapPage {
           );
           break;
         case 'unavailable':
-          await this.toast('We couldn’t find your location. Please try again.');
+          await this.toast(locationFailureMessage(result));
           break;
       }
     } finally {
