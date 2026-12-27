@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {buildIdentity,requireNewRelease,verifyApkMetadata} from './android-distribution.mjs';
+import {buildIdentity,requireNewRelease,verifyApkMetadata,verifyTesterAllowlist} from './android-distribution.mjs';
 const sha='a'.repeat(40),cert='b'.repeat(64),identity=buildIdentity('1','1',sha);
 test('CI identity increases above initial version 1, includes SHA, rejects invalid values',()=>{
  assert.deepEqual(identity,{code:2,name:'1.0-ci.2-aaaaaaaaaaaa',sha});
@@ -27,4 +27,13 @@ test('APK verification requires exact package, build code/name and single matchi
  assert.throws(()=>verifyApkMetadata(badging.replace('commuter','driver'),signature,{...identity,cert}),/package/);
  assert.throws(()=>verifyApkMetadata(badging,signature,{...identity,cert:'c'.repeat(64)}),/certificate/);
  assert.throws(()=>verifyApkMetadata(badging,signature+signature.replace('#1','#2'),{...identity,cert}),/certificate/);
+});
+
+test('private tester list requires exactly three distinct valid emails without exposing them',()=>{
+ const emails=['one@example.test','two@example.test','three@example.test'];
+ assert.deepEqual(verifyTesterAllowlist(emails.join(',')),emails);
+ for(const bad of [undefined,'',emails[0],emails.slice(0,2).join(','),[...emails,'four@example.test'].join(','),
+   [emails[0],emails[0].toUpperCase(),emails[2]].join(','),[emails[0],'bad',emails[2]].join(','),
+   emails.join(',')+'\n',emails.join(', '),emails.join(',')+','])
+  assert.throws(()=>verifyTesterAllowlist(bad),/Exactly three unique approved tester emails/);
 });

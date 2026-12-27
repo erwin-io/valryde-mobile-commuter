@@ -42,6 +42,10 @@ jobs:
             test -x "$sdk/build-tools/36.0.0/$tool" || { echo "Required Android build tool is missing: $tool"; exit 1; }
           done
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+      - name: Verify private tester allowlist
+        env:
+          FIREBASE_TESTER_EMAILS: ${{ secrets.FIREBASE_TESTER_EMAILS }}
+        run: node scripts/android-distribution.mjs check-testers
       - name: Install and verify
         run: |
           npx --yes npm@10.9.2 ci
@@ -106,21 +110,20 @@ jobs:
         env:
           FIREBASE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
         run: node scripts/android-distribution.mjs check-release
-      - name: Deliver privately to approved sole tester
+      - name: Deliver privately to approved testers
         env:
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
-          FIREBASE_TESTER_EMAIL: ${{ secrets.FIREBASE_TESTER_EMAIL }}
+          FIREBASE_TESTER_EMAILS: ${{ secrets.FIREBASE_TESTER_EMAILS }}
         run: |
           set -euo pipefail
-          [[ "$FIREBASE_TESTER_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { echo 'Exactly one approved tester email is required'; exit 1; }
           output=$(mktemp "$RUNNER_TEMP/firebase-distribution.XXXXXX")
           trap 'rm -f -- "$output"' EXIT
-          if ! firebase appdistribution:distribute "$RUNNER_TEMP/valryde-commuter-signed.apk" --non-interactive --project valryde-mobile --app '1:54394136379:android:fbcf187a2fcd37a6cc791e' --testers "$FIREBASE_TESTER_EMAIL" --release-notes "Private Commuter test build $VERSION_NAME (versionCode $VERSION_CODE) | Git $GITHUB_SHA" > "$output" 2>&1; then
+          if ! firebase appdistribution:distribute "$RUNNER_TEMP/valryde-commuter-signed.apk" --non-interactive --project valryde-mobile --app '1:54394136379:android:fbcf187a2fcd37a6cc791e' --testers "$FIREBASE_TESTER_EMAILS" --release-notes "Private Commuter test build $VERSION_NAME (versionCode $VERSION_CODE) | Git $GITHUB_SHA" > "$output" 2>&1; then
             echo "Firebase distribution failed. Check the restricted Firebase release dashboard; no credentials or direct download URL printed."
             exit 1
           fi
-          printf '### Private Commuter test build\n- Version: %s (code %s)\n- Git: %s\n- Delivered to approved sole tester via Firebase.\n' "$VERSION_NAME" "$VERSION_CODE" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          printf '### Private Commuter test build\n- Version: %s (code %s)\n- Git: %s\n- Delivered to the approved three testers via Firebase.\n' "$VERSION_NAME" "$VERSION_CODE" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
       - name: Delete temporary signed APK
         if: always()
         run: rm -f -- "$RUNNER_TEMP/valryde-commuter-signed.apk"

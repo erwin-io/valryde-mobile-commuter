@@ -14,6 +14,14 @@ export function buildIdentity(runNumber,offset,sha){
  if(code>MAX_VERSION_CODE||!/^([a-f0-9]{40})$/.test(sha??''))throw new Error('Invalid build identity');
  return {code,name:'1.0-ci.'+code+'-'+sha.slice(0,12),sha};
 }
+/** Private tester list lives in the protected environment, never in Git. */
+export function verifyTesterAllowlist(value) {
+ const emails=typeof value==='string'?value.split(','):[];
+ if(emails.length!==3||emails.some(email=>/\s/.test(email)||!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(email))
+    ||new Set(emails.map(email=>email.toLowerCase())).size!==emails.length)
+  throw new Error('Exactly three unique approved tester emails are required');
+ return emails;
+}
 export async function requireNewRelease(code,token,request=fetch){
  if(!token)throw new Error('Distribution access token unavailable');
  let pageToken=null,max=0;const seen=new Set();
@@ -51,6 +59,9 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const env=process.env,identity=buildIdentity(env.GITHUB_RUN_NUMBER,env.ANDROID_VERSION_CODE_OFFSET,env.GITHUB_SHA);
   if(process.argv[2]==='identity'){
    appendFileSync(env.GITHUB_OUTPUT,'version_code='+identity.code+'\nversion_name='+identity.name+'\n');
+  }else if(process.argv[2]==='check-testers'){
+   verifyTesterAllowlist(env.FIREBASE_TESTER_EMAILS);
+   console.log('Private tester list verified');
   }else if(process.argv[2]==='check-release'){
    await requireNewRelease(identity.code,env.FIREBASE_ACCESS_TOKEN);
    console.log('Firebase versionCode guard passed');
