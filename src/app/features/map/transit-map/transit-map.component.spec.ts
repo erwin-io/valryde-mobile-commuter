@@ -201,7 +201,7 @@ describe('TransitMapComponent', () => {
       await fixture.whenStable();
       expect(frame).toBeDefined();
       frame!(performance.now()+800);
-      expect(maps[0].data['valryde-adaptive-vehicles'].features[0]).toMatchObject({properties:{tier:'prediction',label:'01K · est.'}});
+      expect(maps[0].data['valryde-adaptive-vehicles'].features[0]).toMatchObject({id:'near',properties:{tier:'prediction',label:'01K'}});
       expect(estimates).toHaveBeenCalledWith(['near']);
       preferenceChange!({matches:true} as MediaQueryListEvent);
       await fixture.whenStable();

@@ -103,6 +103,12 @@ describe('MapPage recenter', () => {
     });
     const fixture = TestBed.createComponent(MapPage);
     fixture.autoDetectChanges();
+    // jsdom cannot model Ionic sheet focus trapping across tab visibility
+    // changes; competing focus restoration can recurse indefinitely. Disable
+    // that native overlay behavior in this unit fixture only. The real sheet
+    // remains rendered, and open/close, route and location assertions are intact.
+    const sheet = fixture.nativeElement.querySelector('ion-modal') as HTMLElement & { focusTrap: boolean };
+    sheet.focusTrap = false;
     await fixture.whenStable();
     location.locate.mockClear();
     const map = () => fixture.debugElement.query(By.directive(FakeTransitMap)).componentInstance as FakeTransitMap;

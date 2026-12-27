@@ -14,6 +14,8 @@ interface Motion {
   started: number;
   duration: number;
   correction: boolean;
+  /** Do not restart a prediction already used for this fix through a tier transition. */
+  lastPredictedFix?: string;
   prediction?: { path: Path; start: number; duration: number; until: number };
 }
 interface RouteIndex { path: Path; cells: Map<string, number[]>; longSegments: number[] }
@@ -232,10 +234,19 @@ export class VehicleMotion {
       const duration = correction ? Math.min(1000, Math.max(250, correction.length * 12)) :
         measured ? (row.position.speedKph !== undefined ? Math.min(1000, gap * 0.2) : Math.min(8000, gap * 0.8)) : 0;
       const motionConsistent = !before || gap <= 0 || distance >= 1;
-      const prediction = animate && motionConsistent && (!before || (sameScope && gap > 0 && before.tier === 'live')) ?
+      // On real startup the REST snapshot can arrive before WebSocket auth.
+      // Once the first live baseline authorizes that same measured fix, it may
+      // use its remaining original prediction budget immediately. A genuinely
+      // newer live fix after renewal is also eligible; the *same* reauthorized
+      // fix is not. Never replay an already-used fix across snapshot transitions.
+      const firstLive = before?.tier === 'snapshot' && sameScope && gap >= 0 &&
+        (gap > 0 || distance < 1) && previous?.lastPredictedFix !== row.position.fixTime;
+      const newerLive = sameScope && gap > 0 && (before?.tier === 'live' || before?.tier === 'reconnecting');
+      const prediction = animate && motionConsistent && (!before || firstLive || newerLive) ?
         predictionPath(lines?.length ? route : undefined, row, now + duration) : undefined;
       this.records.set(row.jeepneyId, { row, path: path ?? pathOf([to, to]), headingFrom, started: now,
-        duration, correction: !!correction, prediction });
+        duration, correction: !!correction, prediction,
+        lastPredictedFix: prediction ? row.position.fixTime : sameScope ? previous?.lastPredictedFix : undefined });
     }
   }
 

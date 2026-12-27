@@ -121,6 +121,29 @@ describe('bounded measured-speed route prediction', () => {
     expect(motion.sample(30_001).vehicles).toEqual([]);
   });
 
+  it('starts within the original deadline when the first live baseline matches a REST-first startup snapshot', () => {
+    const motion = new VehicleMotion(), actual = live(123.9,0,36,6000);
+    const snapshot: MapVehicle = {...actual,tier:'snapshot',predictionUntilMs:undefined};
+    motion.update([snapshot],0,true,undefined,lines);
+    expect(motion.sample(1000)).toMatchObject({moving:false,vehicles:[{predicted:false,position:[123.9,10.31]}]});
+    motion.update([actual],1000,true,undefined,lines);
+    expect(motion.sample(1500).vehicles[0]!.position[0]).toBeGreaterThan(123.9);
+    expect(motion.sample(6000).moving).toBe(false);
+    motion.update([snapshot],6500,true,undefined,lines);
+    motion.update([{...actual,predictionUntilMs:12000}],7000,true,undefined,lines);
+    expect(motion.sample(7500)).toMatchObject({moving:false,vehicles:[{predicted:false,position:[123.9,10.31]}]});
+  });
+
+  it('resumes on a genuinely newer moving fix after an expected renewal, not on the old fix', () => {
+    const motion=new VehicleMotion(), actual=live(123.9,0,36,9000);
+    motion.update([actual],0,true,undefined,lines);
+    motion.update([{...actual,tier:'reconnecting',predictionUntilMs:undefined}],3000,true,undefined,lines);
+    const newer=live(123.9003,3,36,12000);
+    motion.update([newer],3500,true,undefined,lines);
+    expect(motion.sample(4000).vehicles[0]!.position[0]).toBeGreaterThan(newer.position.longitude);
+    expect(motion.sample(4000).vehicles[0]?.row.position).toEqual(newer.position);
+  });
+
   it('never restarts a repeated fix or extends its deadline during unchanged same-revision refresh', () => {
     const motion = new VehicleMotion(), actual = live(123.9,0,36,6000);
     motion.update([actual],0,true,undefined,lines);

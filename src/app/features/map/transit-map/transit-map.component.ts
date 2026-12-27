@@ -234,6 +234,9 @@ export class TransitMapComponent {
       center: this.center(),
       zoom: this.zoom(),
       attributionControl: false,
+      // Frequently moving vehicle symbols must not fade out/in on collision
+      // placement; other map content still uses its own normal style transitions.
+      fadeDuration: 0,
     });
     this.map = map;
     // The route sheet covers the bottom of the map; keep required attribution above it.
@@ -453,10 +456,12 @@ export class TransitMapComponent {
     this.publishEstimates(sample.vehicles.filter(vehicle => vehicle.predicted).map(vehicle => vehicle.row.jeepneyId));
     this.map?.getSource<GeoJSONSource>(VEHICLE_SOURCE)?.setData({
       type: 'FeatureCollection', features: sample.vehicles.map(({ row, position, heading, predicted }) => ({
-        type: 'Feature',
+        type: 'Feature', id: row.jeepneyId,
         properties: {
           jeepneyId: row.jeepneyId, tier: predicted ? 'prediction' : row.tier, color: row.colorHex ?? '#5E6B65',
-          selected: row.jeepneyId === selected, label: predicted ? routeCode + ' · est.' : routeCode, heading,
+          // Keep symbol text and identity stable as the estimate state toggles.
+          // Estimate halo/opacity and the accessible status still distinguish it.
+          selected: row.jeepneyId === selected, label: routeCode, heading,
         },
         geometry: { type: 'Point', coordinates: position },
       })),
