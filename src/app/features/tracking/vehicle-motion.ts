@@ -102,9 +102,19 @@ export class VehicleMotion {
   private readonly records = new Map<string, Motion>();
   private routeCoordinates?: LngLat[];
   private route?: RouteIndex;
+  private routeLines?: readonly { id: string; coordinates: LngLat[] }[];
+  private directionRoutes = new Map<string, RouteIndex>();
 
-  update(rows: MapVehicle[], now: number, animate: boolean, coordinates?: LngLat[]): void {
-    if (coordinates !== this.routeCoordinates) {
+  update(rows: MapVehicle[], now: number, animate: boolean, coordinates?: LngLat[], lines?: readonly { id: string; coordinates: LngLat[] }[]): void {
+    if (lines?.length) {
+      if (lines !== this.routeLines) {
+        this.clear();
+        this.routeLines = lines;
+        this.directionRoutes = new Map(lines.map(line => [line.id, indexRoute(line.coordinates)]));
+      }
+    } else if (coordinates !== this.routeCoordinates || this.routeLines?.length) {
+      this.routeLines = undefined;
+      this.directionRoutes.clear();
       this.clear();
       this.routeCoordinates = coordinates;
       this.route = coordinates ? indexRoute(coordinates) : undefined;
@@ -135,8 +145,8 @@ export class VehicleMotion {
       // Route-only live and explicit-nearby live share measured animation. Do not
       // animate estimates or slower recovery snapshots; those are not live.
       const path = previous && before && animate && plausible && before.tier === 'live' && row.tier === 'live' &&
-        before.directionId === row.directionId
-        ? measuredPath(this.route, from, to, headingFrom, row.position.heading, maximum) : undefined;
+        before.directionId === row.directionId && (!lines?.length || !!row.directionId && this.directionRoutes.has(row.directionId))
+        ? measuredPath(lines?.length ? (row.directionId ? this.directionRoutes.get(row.directionId) : undefined) : this.route, from, to, headingFrom, row.position.heading, maximum) : undefined;
       const duration = path ? Math.min(8000, gap * 0.8) : 0;
       this.records.set(row.jeepneyId, { row, path: path ?? pathOf([to, to]), headingFrom, started: now, duration });
     }

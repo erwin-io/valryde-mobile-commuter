@@ -27,6 +27,16 @@ describe('scoped REST tracking', () => {
     expect(decodeSnapshot({...payload,vehicles:[{...publicFixture,plateNo: ' ', colorHex:'not-a-color'}]},'route-direction',id).vehicles).toEqual([v]);
     expect(decodeSnapshot({...payload,scope:{kind:'fleet-group',id},vehicles:[publicFixture]},'fleet-group',id).vehicles).toEqual([v]);
   });
+  it('accepts both directions and unconfirmed corridor rows only for the authorized route', () => {
+    const scope = {kind:'route',id};
+    const known = {...v, routeId:id};
+    const uncertain = {...known, directionId:null, routeCompliance:'UNKNOWN'};
+    expect(decodeSnapshot({...payload,scope,vehicles:[known]},'route',id).vehicles).toEqual([known]);
+    expect(decodeSnapshot({...payload,scope,vehicles:[uncertain]},'route',id).vehicles).toEqual([uncertain]);
+    for (const invalid of [{...known,routeId:jeepney},{...known,routeCompliance:'OFF_ROUTE'},{...known,routeCompliance:'UNKNOWN'},{...known,directionId:null}]) {
+      expect(()=>decodeSnapshot({...payload,scope,vehicles:[invalid]},'route',id)).toThrow();
+    }
+  });
   it('clears expired positions locally and stops polling permanently after permission loss', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'performance'] });
     const seen: TrackingView[] = [];

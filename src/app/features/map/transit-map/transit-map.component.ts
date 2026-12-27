@@ -90,6 +90,7 @@ export class TransitMapComponent {
   readonly selectedVehicleId = input<string | null>(null);
   readonly vehicleSelected = output<string>();
   readonly routeLine = input<RouteLine | null>(null);
+  readonly routeLines = input<RouteLine[]>([]);
   readonly routeRevalidating = input(false);
   readonly selectedPlace = input<MapPlace | null>(null);
   /** Pixels hidden by overlays at the bottom (e.g. a sheet), used when fitting a route. */
@@ -139,6 +140,7 @@ export class TransitMapComponent {
       const routeCode = this.routeCode();
       const selected = this.selectedVehicleId();
       const line = this.routeLine();
+      const lines = this.routeLines();
       if (this.state() !== 'ready') return;
       this.cancelVehicleAnimation();
       const now = performance.now();
@@ -148,7 +150,7 @@ export class TransitMapComponent {
         this.map?.getSource<GeoJSONSource>(VEHICLE_SOURCE)?.setData(emptyCollection());
         return;
       }
-      this.motion.update(vehicles, now, !reduceMotion, line?.coordinates);
+      this.motion.update(vehicles, now, !reduceMotion, line?.coordinates, lines);
       this.zone.runOutsideAngular(() => this.renderVehicles(routeCode, selected, now, true));
     });
 
@@ -160,6 +162,7 @@ export class TransitMapComponent {
 
     effect(() => {
       const line = this.routeLine();
+      this.routeLines();
       this.routeRevalidating();
       if (this.state() === 'ready') this.renderRoute(line);
     });
@@ -236,11 +239,12 @@ export class TransitMapComponent {
         type: 'line',
         source: ROUTE_SOURCE,
         layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': '#0054E9', 'line-width': 5 },
+        paint: { 'line-color': '#0054E9', 'line-width': 5, 'line-opacity': ['case', ['==', ['get', 'selected'], false], 0.6, 1] },
       });
       map.addImage('valryde-direction-arrow', directionSymbol(), { sdf: true });
       map.addLayer({
         id: ROUTE_ARROW_LAYER, source: ROUTE_SOURCE, type: 'symbol',
+        filter: ['!=', ['get', 'selected'], false],
         layout: { 'symbol-placement': 'line', 'symbol-spacing': 84, 'icon-image': 'valryde-direction-arrow',
           'icon-size': 0.45, 'icon-rotation-alignment': 'map', 'icon-keep-upright': false },
         paint: { 'icon-color': '#FFFFFF', 'icon-halo-color': '#17211D', 'icon-halo-width': 1 },
@@ -267,14 +271,14 @@ export class TransitMapComponent {
         'symbol-sort-key': ['case', ['get', 'selected'], 1, 0],
       };
       const vehicleOpacity: NonNullable<SymbolLayerSpecification['paint']>['icon-opacity'] =
-        ['match', ['get', 'tier'], 'estimated', 0.65, 'snapshot', 0.85, 1];
+        ['match', ['get', 'tier'], 'estimated', 0.65, 'snapshot', 0.85, 'reconnecting', 0.85, 1];
       map.addLayer({
         id: VEHICLE_SOURCE, source: VEHICLE_SOURCE, type: 'symbol',
         layout: { ...vehicleLayout, 'icon-image': 'valryde-jeepney' },
         paint: {
           'icon-color': ['get', 'color'],
           'icon-opacity': vehicleOpacity,
-          'icon-halo-color': ['case', ['get', 'selected'], '#FFFFFF', ['match', ['get', 'tier'], 'estimated', '#B8C7D2', 'snapshot', '#7BB2FF', '#FFFFFF']],
+          'icon-halo-color': ['case', ['get', 'selected'], '#FFFFFF', ['match', ['get', 'tier'], 'estimated', '#B8C7D2', 'snapshot', '#7BB2FF', 'reconnecting', '#7BB2FF', '#FFFFFF']],
           'icon-halo-width': ['case', ['get', 'selected'], 3, 1.8],
         },
       });
@@ -366,8 +370,11 @@ export class TransitMapComponent {
   private renderRoute(line: RouteLine | null): void {
     const map = this.map;
     if (!map) return;
+    const lines = this.routeLines();
     map.getSource<GeoJSONSource>(ROUTE_SOURCE)?.setData(
-      line
+      lines.length ? { type: 'FeatureCollection', features: [...lines].sort((a,b) => Number(a.id === line?.id) - Number(b.id === line?.id)).map(route => ({
+        type: 'Feature', properties: { selected: route.id === line?.id }, geometry: { type: 'LineString', coordinates: route.coordinates }
+      })) } : line
         ? {
             type: 'FeatureCollection',
             features: [
@@ -381,19 +388,20 @@ export class TransitMapComponent {
       { type: 'Feature', geometry: { type: 'Point', coordinates: line.coordinates.at(-1)! }, properties: { label: 'B', color: line.color } },
     ] } : emptyCollection();
     map.getSource<GeoJSONSource>(ENDPOINT_SOURCE)?.setData(endpoints);
-    if (!line) {
+    if (!line && !lines.length) {
       if (!this.routeRevalidating()) this.fittedRouteKey = undefined;
       return;
     }
-    map.setPaintProperty(ROUTE_LINE_LAYER, 'line-color', line.color);
+    map.setPaintProperty(ROUTE_LINE_LAYER, 'line-color', (line ?? lines[0]!).color);
     this.fitRouteIfNeeded();
   }
 
   /** Fit each actual direction revision once; unchanged refreshes preserve the viewer's pan. */
   private fitRouteIfNeeded(): void {
     const line = this.routeLine();
-    if (!this.active() || !this.map || !line) return;
-    const key = JSON.stringify([line.id, line.revision ?? '']);
+    const lines = this.routeLines();
+    if (!this.active() || !this.map || (!line && !lines.length)) return;
+    const key = JSON.stringify(lines.length ? lines.map(route => [route.id, route.revision ?? '']) : [line!.id, line!.revision ?? '']);
     if (this.fittedRouteKey === key) return;
     const padding = { top: 176, left: 28, right: 78, bottom: this.bottomInset() + 32 };
     const { clientWidth, clientHeight } = this.container().nativeElement;
@@ -405,7 +413,7 @@ export class TransitMapComponent {
     this.map.resize();
     // Jump, don't animate: MapLibre's resize() (fired by Ionic tab transitions) stops camera animations,
     // and hidden or backgrounded WebViews pause animation frames, both of which left the fit abandoned.
-    this.map.fitBounds(lineBounds(line.coordinates), { padding, maxZoom: 16, duration: 0 });
+    this.map.fitBounds(lineBounds(lines.length ? lines.flatMap(route => route.coordinates) : line!.coordinates), { padding, maxZoom: 16, duration: 0 });
   }
 
   private renderVehicles(routeCode: string, selected: string | null, now: number, force = false): void {

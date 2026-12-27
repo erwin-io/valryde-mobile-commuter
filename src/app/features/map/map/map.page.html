@@ -7,6 +7,7 @@
         [zoom]="config.defaultZoom"
         [userLocation]="userLocation()"
         [routeLine]="selection.line()"
+        [routeLines]="selection.lines()"
         [routeRevalidating]="selection.revalidating()"
         [selectedPlace]="selectedPlace()"
         [vehicles]="mapVehicles()"
@@ -80,7 +81,7 @@
               (retry)="selection.retry()"
               (closed)="closeRoute()"
             >
-            @if (signedIn() && state.status === 'ready' && selection.direction() && currentRoute()) {
+            @if (signedIn() && state.status === 'ready' && trackingRouteId() && currentRoute()) {
               <section class="tracking-card" aria-label="Jeepney tracking">
                 <div class="tracking-title">
                   <h2>Jeepneys on this route</h2>
@@ -110,7 +111,7 @@
                   <article class="selected-details" aria-label="Selected jeepney">
                     <div class="selected-heading">
                       <app-route-badge [code]="routeCode()" [color]="state.route.routeColorHex" />
-                      <div><h3>{{ selected.plateNo || 'Plate not provided' }}</h3><p>{{ selection.direction()?.directionLabel }}</p></div>
+                      <div><h3>{{ selected.plateNo || 'Plate not provided' }}</h3><p>{{ directionLabel(selected) }}</p></div>
                       <ion-button fill="clear" aria-label="Close jeepney details" (click)="selectVehicle(null)"><ion-icon slot="icon-only" name="close-outline" aria-hidden="true" /></ion-button>
                     </div>
                     <div class="vehicle-facts">
@@ -133,7 +134,7 @@
                           <span slot="start" class="vehicle-swatch" [style.background]="vehicle.colorHex || '#5E6B65'" aria-hidden="true"></span>
                           <ion-label>
                             <h3>{{ vehicle.plateNo || 'Jeepney · plate unavailable' }}</h3>
-                            <p>{{ vehicleStatus(vehicle) }} · {{ headingLabel(vehicle.position.heading) }}</p>
+                            <p>{{ directionLabel(vehicle) }} · {{ vehicleStatus(vehicle) }} · {{ headingLabel(vehicle.position.heading) }}</p>
                           </ion-label>
                           @if (vehicle.distanceMeters !== undefined) {
                             <ion-note slot="end">{{ distanceLabel(vehicle.distanceMeters) }}</ion-note>

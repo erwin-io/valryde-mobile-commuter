@@ -2,7 +2,7 @@ import type { Vehicle } from '../../core/scoped-mobile-tracking';
 import type { AdaptiveVehicle } from '../../core/adaptive-tracking';
 import type { LngLat } from '../map/location.service';
 
-export type MapVehicle = Vehicle & { tier: 'live' | 'estimated' | 'snapshot'; distanceMeters?: number };
+export type MapVehicle = Vehicle & { tier: 'live' | 'estimated' | 'snapshot' | 'reconnecting'; distanceMeters?: number };
 const radians = (value: number) => value * Math.PI / 180;
 
 export function greatCircleMeters(a: LngLat, b: LngLat): number {
@@ -31,6 +31,7 @@ export function vehicleStatus(vehicle: MapVehicle): string {
     case 'live': return 'Live GPS';
     case 'estimated': return 'Estimated · less frequent';
     case 'snapshot': return 'Recent GPS · auto-refresh';
+    case 'reconnecting': return 'Recent GPS · reconnecting';
   }
 }
 

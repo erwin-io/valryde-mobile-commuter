@@ -60,6 +60,15 @@ export class RouteSelectionService {
       : null;
   });
 
+  readonly lines = computed<RouteLine[]>(() => {
+    const s = this.state();
+    if (s?.status !== 'ready') return [];
+    return s.route.directions.filter(d => d.status === 'ACTIVE').flatMap(d => {
+      const coordinates = drawableCoordinates(d.geometry);
+      return coordinates ? [{ id: d.id, revision: d.updatedAt, coordinates, color: routeColor(s.route.routeColorHex) }] : [];
+    });
+  });
+
   select(routeId: string | null, directionId: string | null): void {
     this.directionId.set(directionId);
     if (routeId === this.routeId) return;

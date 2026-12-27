@@ -194,3 +194,179 @@ it('never requests a credential for absent, insecure, malformed or credential-be
   }
   expect(token).not.toHaveBeenCalled();expect(connect).not.toHaveBeenCalled();
 });
+
+describe('round-trip route delta continuity', () => {
+  it('preserves one vehicle through terminal direction ambiguity and reverse movement', () => {
+    const scope = {kind: 'route', id};
+    const { distanceMeters, ...base } = row; expect(distanceMeters).toBe(501);
+    const forward = {...base, routeId:id, tier:'live'};
+    const initial = decodeAdaptive({...frame,scope,vehicles:[forward]},id,false,'route');
+    const terminal = {...forward,directionId:null,routeCompliance:'UNKNOWN'};
+    const delta = {type:'tracking-delta',schemaVersion:1,scope,availability:'AVAILABLE',snapshotAt:now,positions:[terminal],removedVehicleIds:[]};
+    const paused = applyAdaptiveDelta(delta,id,initial.vehicles,false,'route');
+    expect(paused.vehicles).toEqual([terminal]);
+    const reverse = {...forward,directionId:'a3333333-3333-4333-8333-333333333333'};
+    expect(applyAdaptiveDelta({...delta,positions:[reverse]},id,paused.vehicles,false,'route').vehicles).toEqual([reverse]);
+    expect(applyAdaptiveDelta({...delta,positions:[],removedVehicleIds:[row.jeepneyId]},id,paused.vehicles,false,'route').vehicles).toEqual([]);
+  });
+});
+
+describe('route-wide planned gateway renewal', () => {
+  class RenewalSocket extends EventTarget {
+    send = vi.fn();
+    close = vi.fn();
+    ready() { this.dispatchEvent(new Event('open')); this.message({ type: 'ready', schemaVersion: 1, mode: 'push' }); }
+    message(value: unknown) { this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(value) })); }
+    closed(code = 1008, reason = 'Reauthenticate') { this.dispatchEvent(new CloseEvent('close', { code, reason })); }
+  }
+  const measured = { ...row, routeId: id, tier: 'live' as const };
+  const { distanceMeters, ...noCenter } = measured;
+  void distanceMeters;
+  const routeFrame = { ...frame, scope: { kind: 'route', id }, vehicles: [noCenter], centerVersion: 0, delivery: 'delta-v1', sequence: 0 };
+  function fixture(centers?: ReplaySubject<{latitude: number; longitude: number}>) {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
+    const token = vi.fn<() => string | null | Promise<string | null>>(() => 'fixture-token');
+    const sockets: RenewalSocket[] = [], views: AdaptiveTrackingView[] = [];
+    const sub = adaptiveTrackingView({
+      endpoint: 'wss://app.example/api/ws', apiBase: 'https://app.example/api', pageUrl: 'https://app.example',
+      token, connect: () => { const s = new RenewalSocket(); sockets.push(s); return s as unknown as WebSocket; },
+    }, id, centers, 'route').subscribe(view => views.push(view));
+    return { token, sockets, views, sub, latest: () => views.at(-1) };
+  }
+  afterEach(() => vi.useRealTimers());
+  it('immediately reauthenticates once, preserves only recent measured rows, and replaces on authorized baseline', async () => {
+    const f = fixture();
+    try {
+      await vi.advanceTimersByTimeAsync(0); f.sockets[0]!.ready();
+      f.sockets[0]!.message(routeFrame);
+      expect(f.latest()).toEqual({ status: 'available', vehicles: [noCenter] });
+      f.sockets[0]!.closed();
+      expect(f.latest()).toEqual({ status: 'reconnecting', vehicles: [noCenter] });
+      expect(f.token).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.sockets).toHaveLength(2);
+      f.sockets[0]!.closed();
+      f.sockets[0]!.message({ ...routeFrame, vehicles: [] });
+      expect(f.latest()?.vehicles).toEqual([noCenter]);
+      f.sockets[1]!.ready();
+      expect(f.latest()?.status).toBe('reconnecting');
+      f.sockets[1]!.message({ ...routeFrame, vehicles: [] });
+      expect(f.latest()).toEqual({ status: 'available', vehicles: [] });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(f.sockets).toHaveLength(2);
+      expect(f.views.some(v => v.status === 'unavailable')).toBe(false);
+    } finally { f.sub.unsubscribe(); }
+  });
+  it('keeps five independent fresh vehicles across renewal without duplicate sockets or fake data', async () => {
+    const f = fixture();
+    try {
+      await vi.advanceTimersByTimeAsync(0); f.sockets[0]!.ready();
+      const five = Array.from({ length: 5 }, (_, index) => ({ ...noCenter,
+        jeepneyId: `10000000-0000-4000-8000-00000000000${index + 1}`,
+        position: { ...noCenter.position, longitude: 123.93 + index * 0.001 },
+      }));
+      f.sockets[0]!.message({ ...routeFrame, vehicles: five });
+      f.sockets[0]!.closed();
+      expect(f.latest()).toEqual({ status: 'reconnecting', vehicles: five });
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(f.sockets).toHaveLength(2);
+      expect(f.latest()?.vehicles).toEqual(five);
+      f.sockets[1]!.ready();
+      f.sockets[1]!.message({ ...routeFrame, vehicles: five.slice(1) });
+      expect(f.latest()).toEqual({ status: 'available', vehicles: five.slice(1) });
+      expect(f.token).toHaveBeenCalledTimes(2);
+      expect(f.views.every(v => v.status !== 'unavailable')).toBe(true);
+    } finally { f.sub.unsubscribe(); }
+  });
+  it('expires original measured positions exactly at the original conservative freshness deadline during rotation', async () => {
+    const f = fixture();
+    try {
+      await vi.advanceTimersByTimeAsync(0); f.sockets[0]!.ready();
+      const due = { ...noCenter, availableUntil: new Date(Date.parse(now) + 3200).toISOString() };
+      f.sockets[0]!.message({ ...routeFrame, vehicles: [due] });
+      await vi.advanceTimersByTimeAsync(1000); f.sockets[0]!.closed();
+      expect(f.latest()?.vehicles).toEqual([due]);
+      await vi.advanceTimersByTimeAsync(1199);
+      expect(f.latest()?.vehicles).toEqual([due]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(f.latest()).toEqual({ status: 'reconnecting', vehicles: [] });
+      expect(f.sockets).toHaveLength(2);
+    } finally { f.sub.unsubscribe(); }
+  });
+  it.each(['denial', 'outage', 'invalid', 'bad-ready', 'handshake'] as const)('clears immediately on %s during renewal and never retains denied data', async failure => {
+    const f = fixture();
+    try {
+      await vi.advanceTimersByTimeAsync(0); f.sockets[0]!.ready(); f.sockets[0]!.message(routeFrame);
+      f.sockets[0]!.closed(); await vi.advanceTimersByTimeAsync(0);
+      const second = f.sockets[1]!;
+      if (failure === 'denial') second.closed(1008, 'Not authorized');
+      if (failure === 'outage') second.closed(1006, '');
+      if (failure === 'invalid') second.dispatchEvent(new MessageEvent('message', { data: new Blob(['invalid']) }));
+      if (failure === 'bad-ready') second.message({ type: 'ready', schemaVersion: 999, mode: 'push' });
+      if (failure === 'handshake') await vi.advanceTimersByTimeAsync(10_000);
+      expect(f.latest()).toEqual({ status: failure === 'denial' ? 'scope-lost' : 'unavailable', vehicles: [] });
+      expect(f.sockets).toHaveLength(2);
+      if (failure === 'denial') {
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(f.sockets).toHaveLength(2);
+        expect(f.sub.closed).toBe(true);
+      }
+    } finally { f.sub.unsubscribe(); }
+  });
+  it('clears on missing credential and does not open any new socket', async () => {
+    const f = fixture();
+    try {
+      await vi.advanceTimersByTimeAsync(0); f.sockets[0]!.ready(); f.sockets[0]!.message(routeFrame);
+      f.token.mockReturnValue(null); f.sockets[0]!.closed();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.latest()).toEqual({ status: 'scope-lost', vehicles: [] });
+      expect(f.sockets).toHaveLength(1);
+      expect(f.sub.closed).toBe(true);
+    } finally { f.sub.unsubscribe(); }
+  });
+  it('bounds slow credential acquisition to the renewal grace, and scope teardown cancels it', async () => {
+    const f = fixture();
+    try {
+      await vi.advanceTimersByTimeAsync(0); f.sockets[0]!.ready(); f.sockets[0]!.message(routeFrame);
+      let resolve!: (value: string) => void;
+      f.token.mockImplementation(() => new Promise(r => { resolve = r; })); f.sockets[0]!.closed();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(f.latest()).toEqual({ status: 'unavailable', vehicles: [] });
+      expect(f.sockets).toHaveLength(1);
+      f.sub.unsubscribe(); resolve('new-token'); await vi.advanceTimersByTimeAsync(0);
+      expect(f.sockets).toHaveLength(1);
+      expect(f.token).toHaveBeenCalledTimes(2);
+    } finally { f.sub.unsubscribe(); }
+  });
+  it('retains no estimates and drops old measured rows on substantial nearby center change', async () => {
+    const centers = new ReplaySubject<{ latitude: number; longitude: number }>(1);
+    centers.next({ latitude: 10.32, longitude: 123.93 });
+    const f = fixture(centers);
+    try {
+      await vi.advanceTimersByTimeAsync(0); f.sockets[0]!.ready();
+      const estimated = { ...measured, jeepneyId: '10000000-0000-0000-0000-000000000003', tier: 'estimated', distanceMeters: 4000 };
+      f.sockets[0]!.message({ ...routeFrame, vehicles: [measured, estimated] });
+      f.sockets[0]!.closed();
+      expect(f.latest()).toEqual({ status: 'reconnecting', vehicles: [measured] });
+      await vi.advanceTimersByTimeAsync(0);
+      centers.next({ latitude: 10.34, longitude: 123.95 });
+      expect(f.latest()).toEqual({ status: 'unavailable', vehicles: [] });
+    } finally { f.sub.unsubscribe(); }
+  });
+  it('keeps direction-only planned reauthentication behavior unchanged', async () => {
+    vi.useFakeTimers();
+    const first = new RenewalSocket(), second = new RenewalSocket();
+    const connect = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(second);
+    const views: AdaptiveTrackingView[] = [];
+    const sub = adaptiveTrackingView({ endpoint: 'wss://app.example/api/ws', apiBase:'https://app.example/api', pageUrl:'https://app.example',
+      token: () => 'fixture', connect }, id).subscribe(view => views.push(view));
+    try {
+      await vi.advanceTimersByTimeAsync(0); first.ready(); first.message({ ...frame, vehicles: [noCenter], centerVersion: 0 });
+      first.closed();
+      expect(views.at(-1)).toEqual({ status: 'unavailable', vehicles: [] });
+      expect(connect).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(connect).toHaveBeenCalledTimes(2);
+    } finally { sub.unsubscribe(); }
+  });
+});

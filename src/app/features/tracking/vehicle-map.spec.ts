@@ -41,6 +41,20 @@ describe('commuter map rendering', () => {
     expect(motion.sample(20_001).vehicles).toEqual([]);
   });
 
+  it('labels retained renewal GPS as recent, freezes at the last measured fix and does not interpolate until new live data', () => {
+    const motion = new VehicleMotion();
+    motion.update([base], 0, true);
+    const last = moving(123.901, 10);
+    motion.update([last], 10_000, true);
+    expect(motion.sample(12_000).moving).toBe(true);
+    const retained = { ...last, tier: 'reconnecting' as const };
+    motion.update([retained], 12_000, true);
+    expect(vehicleStatus(retained)).toBe('Recent GPS · reconnecting');
+    expect(motion.sample(12_000)).toMatchObject({ moving: false, vehicles: [{ position: [123.901, 10.31] }] });
+    motion.update([moving(123.9012, 20)], 20_000, true);
+    expect(motion.sample(20_000)).toMatchObject({ moving: false, vehicles: [{ position: [123.9012, 10.31] }] });
+  });
+
   it('does not animate estimated, implausibly large or reduced-motion moves', () => {
     for (const [row, animate] of [[moving(123.901, 10, 'estimated'), true], [moving(124, 10), true], [moving(123.901, 10), false]] as const) {
       const motion = new VehicleMotion();

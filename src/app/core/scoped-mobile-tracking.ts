@@ -1,10 +1,11 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { catchError, combineLatest, map, Observable, of, switchMap, takeWhile, timeout, timer } from 'rxjs';
 
-export type TrackingScope = 'route-direction' | 'fleet-group';
+export type TrackingScope = 'route-direction' | 'route' | 'fleet-group';
 export interface Vehicle {
   jeepneyId: string;
   directionId: string | null;
+  routeId?: string;
   routeCompliance: 'ON_ROUTE' | 'OFF_ROUTE' | 'UNKNOWN';
   availableUntil: string;
   /** Public vehicle registration metadata; never driver/operator identity. */
@@ -53,15 +54,16 @@ export function decodeSnapshot(value: unknown, kind: TrackingScope, id: string):
         (directionId !== null && (typeof directionId !== 'string' || !uuid.test(directionId))) ||
         (routeCompliance !== 'ON_ROUTE' && routeCompliance !== 'OFF_ROUTE' && routeCompliance !== 'UNKNOWN') ||
         (kind === 'route-direction' && (directionId !== id || routeCompliance !== 'ON_ROUTE')) ||
+        (kind === 'route' && (v['routeId'] !== id || !((directionId !== null && routeCompliance === 'ON_ROUTE') || (directionId === null && routeCompliance === 'UNKNOWN')))) ||
         heading === 360 || Date.parse(fixTime) > Date.parse(snapshotAt)) throw new Error('Invalid tracking position');
     const plateNo = v['plateNo'];
     const colorHex = v['colorHex'];
-    const publicRegistration = kind === 'route-direction' ? {
+    const publicRegistration = (kind === 'route-direction' || kind === 'route') ? {
       ...(typeof plateNo === 'string' && plateNo.trim().length > 0 && plateNo.length <= 32 && Array.from(plateNo).every(char => char.charCodeAt(0) >= 32 && char.charCodeAt(0) !== 127) ? { plateNo: plateNo.trim() } : {}),
       ...(typeof colorHex === 'string' && /^#[0-9a-f]{6}$/i.test(colorHex) ? { colorHex } : {}),
     } : {};
     seen.add(jeepneyId);
-    return { jeepneyId, directionId, routeCompliance, availableUntil, ...publicRegistration,
+    return { jeepneyId, directionId, ...(kind === 'route' ? { routeId: id } : {}), routeCompliance, availableUntil, ...publicRegistration,
       position: { latitude: number(p['latitude'], -90, 90), longitude: number(p['longitude'], -180, 180), heading, fixTime } };
   });
   return { availability, snapshotAt, vehicles };
